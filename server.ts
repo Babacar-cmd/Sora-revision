@@ -59,6 +59,11 @@ const registerSchema = z.object({
   last_name: z.string().trim().min(2).max(80),
   email: z.string().trim().email().max(160),
   password: z.string().min(8).max(128),
+  as_admin: z.boolean().optional().default(false),
+  admin_passcode: z.string().max(128).optional().default(''),
+});
+
+const setupSpaceSchema = z.object({
   institution_name: z.string().trim().min(2).max(160),
   country: z.string().trim().min(2).max(80),
   study_level: z.string().trim().min(2).max(80),
@@ -66,8 +71,6 @@ const registerSchema = z.object({
   specialty: z.string().trim().max(120).optional().default(''),
   academic_year: z.string().trim().min(4).max(40),
   seed_starter: z.boolean().optional().default(true),
-  as_admin: z.boolean().optional().default(false),
-  admin_passcode: z.string().max(128).optional().default(''),
 });
 
 app.post('/api/auth/register', rateLimit(20, 10 * 60 * 1000), (req, res) => {
@@ -117,6 +120,43 @@ app.post('/api/auth/register', rateLimit(20, 10 * 60 * 1000), (req, res) => {
     .run(roleRow.id, data.first_name, data.last_name, data.email.toLowerCase(), hash, salt, verificationToken);
   const userId = Number(userRes.lastInsertRowid);
 
+  const appSettings = db.prepare(`SELECT default_quota_mb FROM application_settings WHERE id = 1`).get() as
+    | { default_quota_mb: number }
+    | undefined;
+  const quotaBytes = (appSettings?.default_quota_mb ?? 500) * 1024 * 1024;
+  db.prepare(`INSERT INTO storage_quotas (user_id, quota_bytes, used_bytes) VALUES (?, ?, 0)`).run(userId, quotaBytes);
+
+  const session = createSession(userId, req.headers['user-agent'] || '', req.ip || '');
+  const user = getUserById(userId);
+
+  logActivity({
+    userId,
+    actorEmail: data.email.toLowerCase(),
+    actorRole: roleSlug,
+    action: 'register',
+    entityType: 'user',
+    entityId: userId,
+    details: `Création de compte (${roleSlug})`,
+  });
+
+  res.status(201).json({
+    token: session.token,
+    expiresAt: session.expiresAt,
+    user,
+    profile: null,
+    verificationToken,
+  });
+});
+
+app.post('/api/auth/setup-space', requireAuth, (req: AuthedRequest, res) => {
+  const parsed = setupSpaceSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Veuillez renseigner tous les champs requis pour créer votre espace.' });
+  }
+
+  const userId = req.user!.id;
+  const data = parsed.data;
+
   // Upsert institution catalog cleanly
   db.prepare(`INSERT OR IGNORE INTO institutions (name, country) VALUES (?, ?)`).run(data.institution_name, data.country);
   const inst = db.prepare(`SELECT id FROM institutions WHERE name = ?`).get(data.institution_name) as
@@ -126,6 +166,15 @@ app.post('/api/auth/register', rateLimit(20, 10 * 60 * 1000), (req, res) => {
   db.prepare(`
     INSERT INTO academic_profiles (user_id, institution_id, institution_name, country, study_level, field_of_study, specialty, current_academic_year)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET
+      institution_id = excluded.institution_id,
+      institution_name = excluded.institution_name,
+      country = excluded.country,
+      study_level = excluded.study_level,
+      field_of_study = excluded.field_of_study,
+      specialty = excluded.specialty,
+      current_academic_year = excluded.current_academic_year,
+      updated_at = datetime('now')
   `).run(
     userId,
     inst?.id ?? null,
@@ -137,39 +186,32 @@ app.post('/api/auth/register', rateLimit(20, 10 * 60 * 1000), (req, res) => {
     data.academic_year
   );
 
-  const appSettings = db.prepare(`SELECT default_quota_mb FROM application_settings WHERE id = 1`).get() as
-    | { default_quota_mb: number }
-    | undefined;
-  const quotaBytes = (appSettings?.default_quota_mb ?? 500) * 1024 * 1024;
-  db.prepare(`INSERT INTO storage_quotas (user_id, quota_bytes, used_bytes) VALUES (?, ?, 0)`).run(userId, quotaBytes);
+  const existingYears = db
+    .prepare(`SELECT COUNT(*) AS count FROM academic_years WHERE user_id = ?`)
+    .get(userId) as { count: number };
 
-  if (data.seed_starter) {
-    seedStarterAcademicSpace(userId, data.academic_year, data.field_of_study);
-  } else {
-    db.prepare(`INSERT INTO academic_years (user_id, label, is_current) VALUES (?, ?, 1)`).run(userId, data.academic_year);
+  if (existingYears.count === 0) {
+    if (data.seed_starter) {
+      seedStarterAcademicSpace(userId, data.academic_year, data.field_of_study);
+    } else {
+      db.prepare(`INSERT INTO academic_years (user_id, label, is_current) VALUES (?, ?, 1)`).run(userId, data.academic_year);
+    }
   }
 
-  const session = createSession(userId, req.headers['user-agent'] || '', req.ip || '');
   const user = getUserById(userId);
   const profile = db.prepare(`SELECT * FROM academic_profiles WHERE user_id = ?`).get(userId);
 
   logActivity({
     userId,
-    actorEmail: data.email.toLowerCase(),
-    actorRole: roleSlug,
-    action: 'register',
-    entityType: 'user',
+    actorEmail: req.user!.email,
+    actorRole: req.user!.roleSlug,
+    action: 'create_space',
+    entityType: 'academic_profile',
     entityId: userId,
-    details: `Inscription (${roleSlug}) — ${data.institution_name}`,
+    details: `Création de l'espace académique — ${data.institution_name} (${data.field_of_study})`,
   });
 
-  res.status(201).json({
-    token: session.token,
-    expiresAt: session.expiresAt,
-    user,
-    profile,
-    verificationToken,
-  });
+  res.status(201).json({ user, profile });
 });
 
 app.post('/api/auth/login', rateLimit(25, 10 * 60 * 1000), (req, res) => {

@@ -103,30 +103,7 @@ export function FieldLabel({
   );
 }
 
-export function SoraLogo({ compact = false, light = false }: { compact?: boolean; light?: boolean }) {
-  return (
-    <span className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0">
-      <svg className="h-7 w-7 shrink-0" viewBox="0 0 512 512" fill="none" aria-hidden="true">
-        <rect width="512" height="512" rx="116" fill="#0B162C" />
-        <path d="M256 108L204 146V218L256 254V108Z" fill="#FFFFFF" />
-        <path d="M256 108L308 146V218L256 254V108Z" fill="#2563EB" />
-        <path d="M132 198L244 270V394L132 322V198Z" fill="#FFFFFF" />
-        <path d="M380 198L268 270V394L380 322V198Z" fill="#2563EB" />
-        <path d="M256 266L288 246V356L256 378V266Z" fill="#7C3AED" />
-      </svg>
-      {!compact && (
-        <span
-          className={cn(
-            'font-display text-lg font-bold tracking-tight',
-            light ? 'text-white' : 'text-[#0B162C] dark:text-white'
-          )}
-        >
-          SORA
-        </span>
-      )}
-    </span>
-  );
-}
+export { SoraLogo } from './SoraLogo';
 
 export function Modal({
   open,

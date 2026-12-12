@@ -1,10 +1,122 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#0B162C"/>
-  <path d="M256 108L204 146V218L256 254V108Z" fill="#FFFFFF"/>
-  <path d="M256 108L308 146V218L256 254V108Z" fill="#2563EB"/>
-  <path d="M132 198L244 270V394L132 322V198Z" fill="#FFFFFF"/>
-  <path d="M380 198L268 270V394L380 322V198Z" fill="#2563EB"/>
-  <path d="M256 266L288 246V356L256 378V266Z" fill="#7C3AED"/>
-  <path d="M106 232L122 242V344L224 404L204 416L106 356V232Z" fill="#E2E8F0"/>
-  <path d="M406 232L390 242V344L288 404L308 416L406 356V232Z" fill="#1D4ED8"/>
+  <defs>
+    <linearGradient id="soraBg" x1="48" y1="24" x2="464" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#071126"/>
+      <stop offset="52%" stop-color="#0D1E45"/>
+      <stop offset="100%" stop-color="#192A63"/>
+    </linearGradient>
+    <radialGradient id="soraGlowTop" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(132 108) rotate(38) scale(270 230)">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#2563EB" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#2563EB" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="soraGlowBottom" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(396 408) rotate(-142) scale(280 240)">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.42"/>
+      <stop offset="55%" stop-color="#6366F1" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="soraRim" x1="40" y1="24" x2="472" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.46"/>
+      <stop offset="38%" stop-color="#60A5FA" stop-opacity="0.2"/>
+      <stop offset="72%" stop-color="#818CF8" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#C4B5FD" stop-opacity="0.4"/>
+    </linearGradient>
+    <linearGradient id="soraOrbit" x1="82" y1="340" x2="430" y2="172" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0"/>
+      <stop offset="30%" stop-color="#7DD3FC" stop-opacity="0.32"/>
+      <stop offset="70%" stop-color="#A78BFA" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#C4B5FD" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="soraLowerRibbon" x1="384" y1="312" x2="152" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="35%" stop-color="#3B82F6"/>
+      <stop offset="72%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#A855F7"/>
+    </linearGradient>
+    <linearGradient id="soraLowerHighlight" x1="200" y1="205" x2="380" y2="355" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.65"/>
+      <stop offset="50%" stop-color="#60A5FA" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#DDD6FE" stop-opacity="0.5"/>
+    </linearGradient>
+    <linearGradient id="soraUpperRibbon" x1="138" y1="118" x2="352" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="46%" stop-color="#E0F2FE"/>
+      <stop offset="82%" stop-color="#7DD3FC"/>
+      <stop offset="100%" stop-color="#3B82F6"/>
+    </linearGradient>
+    <linearGradient id="soraFoldShadow" x1="196" y1="214" x2="314" y2="322" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#050C1F" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#050C1F" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="soraStarGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.88"/>
+      <stop offset="45%" stop-color="#7DD3FC" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="soraStarFill" x1="340" y1="86" x2="404" y2="152" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#E0F2FE"/>
+      <stop offset="100%" stop-color="#93C5FD"/>
+    </linearGradient>
+    <clipPath id="soraClip">
+      <rect x="8" y="8" width="496" height="496" rx="124"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#soraClip)">
+    <!-- Deep Sapphire Crest -->
+    <rect x="8" y="8" width="496" height="496" rx="124" fill="url(#soraBg)"/>
+    <rect x="8" y="8" width="496" height="496" rx="124" fill="url(#soraGlowTop)"/>
+    <rect x="8" y="8" width="496" height="496" rx="124" fill="url(#soraGlowBottom)"/>
+
+    <!-- Precision Celestial Orbit -->
+    <ellipse cx="256" cy="256" rx="206" ry="96" transform="rotate(-28 256 256)" stroke="url(#soraOrbit)" stroke-width="3"/>
+
+    <!-- Lower Interlocking Sculptural Ribbon (Blue -> Indigo -> Violet) -->
+    <path
+      d="M 148 360 C 170 402, 220 420, 274 416 C 344 410, 388 366, 384 310 C 381 264, 344 236, 276 220 C 236 211, 210 200, 198 182 C 198 222, 224 248, 268 260 C 310 271, 324 288, 324 314 C 324 344, 298 364, 258 364 C 218 364, 182 350, 158 326 C 150 336, 146 348, 148 360 Z"
+      fill="url(#soraLowerRibbon)"
+    />
+    <path
+      d="M 148 360 C 170 402, 220 420, 274 416 C 344 410, 388 366, 384 310 C 381 264, 344 236, 276 220 C 236 211, 210 200, 198 182 C 198 222, 224 248, 268 260 C 310 271, 324 288, 324 314 C 324 344, 298 364, 258 364 C 218 364, 182 350, 158 326 C 150 336, 146 348, 148 360 Z"
+      stroke="url(#soraLowerHighlight)"
+      stroke-width="2.5"
+    />
+
+    <!-- Sculptural Interlock Depth Shadow -->
+    <path
+      d="M 188 228 C 218 258, 268 286, 316 322 L 324 286 C 282 254, 236 234, 196 206 Z"
+      fill="url(#soraFoldShadow)"
+    />
+
+    <!-- Upper Interlocking Sculptural Ribbon (Pearl White -> Electric Sky Blue) -->
+    <path
+      d="M 364 152 C 342 110, 292 92, 238 96 C 168 102, 124 146, 128 202 C 131 248, 168 276, 236 292 C 276 301, 302 312, 314 330 C 314 290, 288 264, 244 252 C 202 241, 188 224, 188 198 C 188 168, 214 148, 254 148 C 294 148, 330 162, 354 186 C 362 176, 366 164, 364 152 Z"
+      fill="url(#soraUpperRibbon)"
+    />
+    <path
+      d="M 364 152 C 342 110, 292 92, 238 96 C 168 102, 124 146, 128 202 C 131 248, 168 276, 236 292 C 276 301, 302 312, 314 330"
+      stroke="#FFFFFF"
+      stroke-opacity="0.72"
+      stroke-width="3"
+      stroke-linecap="round"
+    />
+
+    <!-- Zenith North Star (Excellence & Sky) -->
+    <circle cx="378" cy="118" r="56" fill="url(#soraStarGlow)"/>
+    <path
+      d="M 378 80 Q 382 114 416 118 Q 382 122 378 156 Q 374 122 340 118 Q 374 114 378 80 Z"
+      fill="url(#soraStarFill)"
+    />
+
+    <!-- Subtle Counter-Sparkle -->
+    <path
+      d="M 134 382 Q 136 396 150 398 Q 136 400 134 414 Q 132 400 118 398 Q 132 396 134 382 Z"
+      fill="#C4B5FD"
+      fill-opacity="0.88"
+    />
+  </g>
+
+  <!-- Crisp Glassmorphic Rim -->
+  <rect x="14" y="14" width="484" height="484" rx="118" stroke="url(#soraRim)" stroke-width="4"/>
 </svg>

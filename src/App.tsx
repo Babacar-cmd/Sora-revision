@@ -5,7 +5,7 @@ import { Toaster } from 'sonner';
 import { registerSW } from 'virtual:pwa-register';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LandingPage } from './pages/LandingPage';
-import { ForgotPasswordPage, LoginPage, RegisterPage } from './pages/AuthPages';
+import { ForgotPasswordPage, LoginPage, RegisterPage, SetupSpacePage } from './pages/AuthPages';
 import { StudentLayout } from './components/layout/StudentLayout';
 import { StudentDashboardPage } from './pages/StudentDashboardPage';
 import { AcademicsPage } from './pages/AcademicsPage';
@@ -41,9 +41,21 @@ const queryClient = new QueryClient({
   },
 });
 
+function RequireAccountForSpace({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, profile } = useAuth();
+  if (!isAuthenticated) {
+    return <Navigate to="/register" state={{ requireAccountFirst: true }} replace />;
+  }
+  if (profile) {
+    return <Navigate to="/app" replace />;
+  }
+  return <>{children}</>;
+}
+
 function RequireStudent({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, profile } = useAuth();
   if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (!profile) return <Navigate to="/setup-space" replace />;
   return <>{children}</>;
 }
 
@@ -65,6 +77,14 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route
+              path="/setup-space"
+              element={
+                <RequireAccountForSpace>
+                  <SetupSpacePage />
+                </RequireAccountForSpace>
+              }
+            />
 
             {/* Student personal workspace (accessible to both students and admins) */}
             <Route
