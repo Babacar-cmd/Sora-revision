@@ -1,0 +1,6 @@
+{
+  "name": "SORA — Plateforme Universitaire",
+  "description": "SORA — Organise tes études, construis ta réussite. Plateforme universitaire PWA pour organiser semestres, UE, matières, notes enrichies, documents, vidéos et liens académiques.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

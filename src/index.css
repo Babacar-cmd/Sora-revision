@@ -1,0 +1,97 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --sora-navy: #0B162C;
+  --sora-accent: #2563EB;
+  --sora-accent-hover: #1D4ED8;
+  --sora-accent-soft: #EFF6FF;
+  --sora-secondary: #7C3AED;
+  --sora-success: #16A34A;
+  --sora-surface: #FFFFFF;
+  --sora-surface-muted: #F6F8FC;
+  --sora-border: #E2E8F0;
+}
+
+.dark {
+  --sora-surface: #0D1526;
+  --sora-surface-muted: #111C33;
+  --sora-border: #1E2D4A;
+  --sora-accent-soft: rgba(37, 99, 235, 0.14);
+}
+
+:root[data-accent="academic-violet"] {
+  --sora-accent: #7C3AED;
+  --sora-accent-hover: #6D28D9;
+  --sora-accent-soft: #F5F3FF;
+}
+.dark[data-accent="academic-violet"] {
+  --sora-accent-soft: rgba(124, 58, 237, 0.16);
+}
+
+:root[data-accent="midnight-navy"] {
+  --sora-accent: #0F274F;
+  --sora-accent-hover: #0B162C;
+  --sora-accent-soft: #F1F5F9;
+}
+.dark[data-accent="midnight-navy"] {
+  --sora-accent: #3B82F6;
+  --sora-accent-hover: #2563EB;
+  --sora-accent-soft: rgba(59, 130, 246, 0.16);
+}
+
+:root[data-accent="emerald"] {
+  --sora-accent: #059669;
+  --sora-accent-hover: #047857;
+  --sora-accent-soft: #ECFDF5;
+}
+.dark[data-accent="emerald"] {
+  --sora-accent-soft: rgba(5, 150, 105, 0.16);
+}
+
+html {
+  font-family: var(--font-sans);
+  scroll-behavior: smooth;
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.btn-accent {
+  background-color: var(--sora-accent);
+  color: #ffffff;
+}
+.btn-accent:hover {
+  background-color: var(--sora-accent-hover);
+}
+
+.text-accent {
+  color: var(--sora-accent);
+}
+
+.bg-accent-soft {
+  background-color: var(--sora-accent-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
