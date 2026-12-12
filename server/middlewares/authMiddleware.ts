@@ -74,6 +74,23 @@ export function requireAdmin(req: AuthedRequest, res: Response, next: NextFuncti
   next();
 }
 
+export function requirePaidAccess(req: AuthedRequest, res: Response, next: NextFunction): void {
+  if (!req.user) {
+    res.status(401).json({ error: 'Authentification requise.' });
+    return;
+  }
+  if (req.user.roleSlug === 'admin' || req.user.hasPaidAccess) {
+    next();
+    return;
+  }
+  res.status(402).json({
+    code: 'PAYMENT_REQUIRED',
+    paymentStatus: req.user.paymentStatus,
+    error:
+      'Un versement validé de 15 000 FCFA via Wave ou Orange Money au +221 78 454 47 15 est requis pour accéder aux fonctionnalités de SORA.',
+  });
+}
+
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 export function rateLimit(maxRequests: number, windowMs: number) {

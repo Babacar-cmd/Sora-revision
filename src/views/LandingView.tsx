@@ -47,9 +47,15 @@ const ESSENTIALS = [
 ];
 
 export function LandingPage() {
-  const { isAuthenticated, profile, themeMode, applyTheme } = useAuth();
+  const { isAuthenticated, user, profile, themeMode, applyTheme } = useAuth();
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | 'contact' | null>(null);
-  const primaryDestination = !isAuthenticated ? '/register' : profile ? '/app' : '/setup-space';
+  const primaryDestination = !isAuthenticated
+    ? '/register'
+    : !user?.hasPaidAccess
+      ? '/activation'
+      : profile
+        ? '/app'
+        : '/setup-space';
 
   const { data: publicConfig } = useQuery({
     queryKey: ['public-config'],
@@ -89,7 +95,7 @@ export function LandingPage() {
             {isAuthenticated ? (
               <Link to={primaryDestination}>
                 <Button variant="primary" size="sm" className="sm:h-10 sm:px-4 sm:text-sm">
-                  {profile ? 'Mon espace' : 'Créer mon espace'}
+                  {!user?.hasPaidAccess ? 'Activer mon accès' : profile ? 'Mon espace' : 'Créer mon espace'}
                 </Button>
               </Link>
             ) : (
@@ -129,9 +135,11 @@ export function LandingPage() {
                   <Button variant="primary" size="lg" className="w-full sm:w-auto">
                     {!isAuthenticated
                       ? 'Créer un compte gratuitement'
-                      : profile
-                        ? 'Accéder à mon espace'
-                        : 'Créer mon espace'}
+                      : !user?.hasPaidAccess
+                        ? 'Activer mon accès (15 000 FCFA)'
+                        : profile
+                          ? 'Accéder à mon espace'
+                          : 'Créer mon espace'}
                     <ArrowRight className="h-4 w-4" />
                   </Button>
                 </Link>

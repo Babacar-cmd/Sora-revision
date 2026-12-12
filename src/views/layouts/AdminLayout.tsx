@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
   ArrowLeft,
@@ -9,14 +10,17 @@ import {
   LogOut,
   Settings,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { apiRequest } from '../../models/apiClient';
 import { useAuth } from '../../controllers/AuthController';
 import { cn } from '../../lib/utils';
 import { SoraLogo } from '../components/ui/primitives';
 
 const ADMIN_NAV = [
   { to: '/admin', label: 'Vue globale', icon: BarChart3, end: true },
+  { to: '/admin/payments', label: 'Paiements', icon: Wallet, end: false },
   { to: '/admin/users', label: 'Utilisateurs & Rôles', icon: Users, end: false },
   { to: '/admin/academics', label: 'Supervision académique', icon: GraduationCap, end: false },
   { to: '/admin/storage', label: 'Stockage & Fichiers', icon: HardDrive, end: false },
@@ -27,6 +31,13 @@ const ADMIN_NAV = [
 export function AdminLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+
+  const { data: overviewData } = useQuery({
+    queryKey: ['admin-overview'],
+    queryFn: () => apiRequest<{ summary: Record<string, number> }>('/api/admin/overview'),
+    refetchInterval: 30000,
+  });
+  const pendingPayments = overviewData?.summary?.pending_payments ?? 0;
 
   const handleLogout = async () => {
     await logout();
@@ -62,13 +73,20 @@ export function AdminLayout() {
                 end={item.end}
                 className={({ isActive }) =>
                   cn(
-                    'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+                    'flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
                     isActive ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-white/10 hover:text-white'
                   )
                 }
               >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
+                <span className="flex items-center gap-3">
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                </span>
+                {item.to === '/admin/payments' && pendingPayments > 0 && (
+                  <span className="font-mono text-xs font-semibold tabular-nums text-amber-300">
+                    {pendingPayments}
+                  </span>
+                )}
               </NavLink>
             );
           })}
@@ -128,12 +146,17 @@ export function AdminLayout() {
             end={item.end}
             className={({ isActive }) =>
               cn(
-                'inline-flex min-h-[36px] items-center rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors',
+                'inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors',
                 isActive ? 'bg-[#0B162C] text-white dark:bg-blue-600' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
               )
             }
           >
-            {item.label}
+            <span>{item.label}</span>
+            {item.to === '/admin/payments' && pendingPayments > 0 && (
+              <span className="font-mono text-[11px] font-semibold tabular-nums text-amber-500">
+                ({pendingPayments})
+              </span>
+            )}
           </NavLink>
         ))}
       </nav>

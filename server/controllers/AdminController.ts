@@ -28,6 +28,7 @@ export const AdminController = {
       .object({
         status: z.enum(['active', 'suspended']).optional(),
         role_slug: z.enum(['student', 'admin']).optional(),
+        payment_status: z.enum(['paid', 'unpaid']).optional(),
         quota_mb: z.coerce.number().int().min(10).max(50000).optional(),
       })
       .safeParse(req.body);
@@ -66,6 +67,28 @@ export const AdminController = {
         entityId: targetId,
         details: `Rôle de ${target.email} modifié vers ${parsed.data.role_slug}`,
       });
+    }
+
+    if (parsed.data.payment_status) {
+      AdminModel.updateUserPaymentStatus(targetId, parsed.data.payment_status);
+      logActivity({
+        userId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: 'admin',
+        action: parsed.data.payment_status === 'paid' ? 'payment_approve' : 'payment_revoke',
+        entityType: 'user',
+        entityId: targetId,
+        details: `Accès paiement de ${target.email} défini à ${parsed.data.payment_status}`,
+      });
+      if (parsed.data.payment_status === 'paid') {
+        createNotification({
+          userId: targetId,
+          type: 'admin',
+          title: 'Accès SORA activé !',
+          message: 'Un administrateur a activé votre accès complet à toutes les fonctionnalités de SORA.',
+          linkUrl: '/app',
+        });
+      }
     }
 
     if (parsed.data.quota_mb !== undefined) {
@@ -161,6 +184,14 @@ export const AdminController = {
         maintenance_mode: z.boolean().optional(),
         general_announcement: z.string().max(500).optional(),
         terms_of_service: z.string().max(5000).optional(),
+        subscription_amount_fcfa: z.coerce.number().int().min(500).max(5000000).optional(),
+        payment_phone_number: z
+          .string()
+          .trim()
+          .min(7)
+          .max(30)
+          .regex(/^[+0-9\s()-]{7,30}$/)
+          .optional(),
       })
       .safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Paramètres invalides.' });

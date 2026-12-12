@@ -11,6 +11,9 @@ export interface AuthUser {
   email: string;
   emailVerifiedAt: string | null;
   status: 'active' | 'suspended';
+  paymentStatus: 'unpaid' | 'pending' | 'paid' | 'rejected' | 'exempt';
+  paidAt: string | null;
+  hasPaidAccess: boolean;
   themeMode: 'light' | 'dark' | 'system';
   themeAccent: string;
   notificationPrefs: Record<string, boolean>;
@@ -42,7 +45,7 @@ export const AuthModel = {
   getPublicConfig() {
     const settings = db
       .prepare(
-        `SELECT app_name, slogan, logo_url, primary_color, accent_color, max_file_size_mb, allowed_extensions, maintenance_mode, general_announcement, terms_of_service FROM application_settings WHERE id = 1`
+        `SELECT app_name, slogan, logo_url, primary_color, accent_color, max_file_size_mb, allowed_extensions, maintenance_mode, general_announcement, terms_of_service, subscription_amount_fcfa, payment_phone_number FROM application_settings WHERE id = 1`
       )
       .get();
     const institutions = db.prepare(`SELECT id, name, country, city FROM institutions ORDER BY name ASC`).all();
@@ -73,7 +76,8 @@ export const AuthModel = {
       .prepare(`
         SELECT u.id, u.role_id, r.slug AS role_slug, r.name AS role_name,
                u.first_name, u.last_name, u.email, u.email_verified_at,
-               u.status, u.theme_mode, u.theme_accent, u.notification_prefs
+               u.status, u.payment_status, u.paid_at,
+               u.theme_mode, u.theme_accent, u.notification_prefs
         FROM users u
         JOIN roles r ON r.id = u.role_id
         WHERE u.id = ?
@@ -105,16 +109,29 @@ export const AuthModel = {
       // keep default
     }
 
+    const roleSlug = (row.role_slug as 'student' | 'admin') || 'student';
+    const rawPaymentStatus = String(row.payment_status || 'unpaid');
+    const paymentStatus: AuthUser['paymentStatus'] =
+      roleSlug === 'admin'
+        ? 'exempt'
+        : rawPaymentStatus === 'paid' || rawPaymentStatus === 'pending' || rawPaymentStatus === 'rejected'
+          ? rawPaymentStatus
+          : 'unpaid';
+    const hasPaidAccess = roleSlug === 'admin' || paymentStatus === 'paid';
+
     return {
       id: Number(row.id),
       roleId: Number(row.role_id),
-      roleSlug: (row.role_slug as 'student' | 'admin') || 'student',
+      roleSlug,
       roleName: String(row.role_name),
       firstName: String(row.first_name),
       lastName: String(row.last_name),
       email: String(row.email),
       emailVerifiedAt: row.email_verified_at ? String(row.email_verified_at) : null,
       status: (row.status as 'active' | 'suspended') || 'active',
+      paymentStatus,
+      paidAt: row.paid_at ? String(row.paid_at) : null,
+      hasPaidAccess,
       themeMode: (row.theme_mode as 'light' | 'dark' | 'system') || 'system',
       themeAccent: String(row.theme_accent || 'electric-blue'),
       notificationPrefs,
@@ -132,13 +149,23 @@ export const AuthModel = {
     const roleRow = db.prepare(`SELECT id FROM roles WHERE slug = ?`).get(input.roleSlug) as { id: number };
     const { hash, salt } = AuthModel.hashPassword(input.password);
     const verificationToken = AuthModel.generateRawToken().slice(0, 24);
+    const initialPaymentStatus = input.roleSlug === 'admin' ? 'exempt' : 'unpaid';
 
     const userRes = db
       .prepare(`
-        INSERT INTO users (role_id, first_name, last_name, email, password_hash, password_salt, verification_token, last_login_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+        INSERT INTO users (role_id, first_name, last_name, email, password_hash, password_salt, verification_token, payment_status, last_login_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
       `)
-      .run(roleRow.id, input.firstName, input.lastName, input.email.toLowerCase(), hash, salt, verificationToken);
+      .run(
+        roleRow.id,
+        input.firstName,
+        input.lastName,
+        input.email.toLowerCase(),
+        hash,
+        salt,
+        verificationToken,
+        initialPaymentStatus
+      );
     const userId = Number(userRes.lastInsertRowid);
 
     const appSettings = db.prepare(`SELECT default_quota_mb FROM application_settings WHERE id = 1`).get() as

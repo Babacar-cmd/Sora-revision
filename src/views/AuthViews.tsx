@@ -137,7 +137,10 @@ export function LoginPage() {
         { method: 'POST', body: JSON.stringify(values) }
       );
       setSession(data);
-      if (data.profile) {
+      if (!data.user.hasPaidAccess) {
+        toast.info('Active ton accès SORA via Wave ou Orange Money (15 000 FCFA) pour continuer.');
+        navigate('/activation');
+      } else if (data.profile) {
         toast.success(`Bon retour, ${data.user.firstName} !`);
         navigate('/app');
       } else {
@@ -280,12 +283,13 @@ export function RegisterPage() {
         }),
       });
       setSession(data);
-      toast.success(
-        data.user.roleSlug === 'admin'
-          ? 'Compte Administrateur créé ! Configure maintenant ton espace académique.'
-          : 'Compte créé avec succès ! Crée maintenant ton espace académique.'
-      );
-      navigate('/setup-space', { replace: true });
+      if (data.user.hasPaidAccess) {
+        toast.success('Compte Administrateur créé ! Configure maintenant ton espace académique.');
+        navigate('/setup-space', { replace: true });
+      } else {
+        toast.success('Compte créé ! Finalise le versement de 15 000 FCFA via Wave ou Orange Money pour débloquer SORA.');
+        navigate('/activation', { replace: true });
+      }
     } catch (err) {
       setServerError(err instanceof ApiError ? err.message : 'Création du compte impossible.');
     }
@@ -386,6 +390,15 @@ export function RegisterPage() {
               </div>
             )}
           </div>
+        )}
+
+        {!asAdmin && (
+          <p className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-300">
+            L’activation complète des fonctionnalités de SORA nécessite un versement de{' '}
+            <strong className="font-mono tabular-nums text-[#0B162C] dark:text-white">15 000 FCFA</strong> via{' '}
+            <strong>Wave</strong> ou <strong>Orange Money</strong> au{' '}
+            <strong className="font-mono tabular-nums text-[#0B162C] dark:text-white">+221 78 454 47 15</strong>.
+          </p>
         )}
 
         <Button type="submit" variant="primary" size="lg" className="w-full" disabled={isSubmitting}>

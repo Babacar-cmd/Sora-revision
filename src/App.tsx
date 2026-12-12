@@ -6,6 +6,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { AuthProvider, useAuth } from './controllers/AuthController';
 import { LandingPage } from './views/LandingView';
 import { ForgotPasswordPage, LoginPage, RegisterPage, SetupSpacePage } from './views/AuthViews';
+import { PaymentActivationPage } from './views/PaymentActivationView';
 import { StudentLayout } from './views/layouts/StudentLayout';
 import { StudentDashboardPage } from './views/StudentDashboardView';
 import { AcademicsPage } from './views/AcademicsView';
@@ -21,6 +22,7 @@ import {
   AdminAcademicsPage,
   AdminLogsPage,
   AdminOverviewPage,
+  AdminPaymentsPage,
   AdminSettingsPage,
   AdminStoragePage,
   AdminUsersPage,
@@ -41,10 +43,24 @@ const queryClient = new QueryClient({
   },
 });
 
+function RequirePaymentGate({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, user, profile } = useAuth();
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+  if (user?.hasPaidAccess) {
+    return <Navigate to={profile ? '/app' : '/setup-space'} replace />;
+  }
+  return <>{children}</>;
+}
+
 function RequireAccountForSpace({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, profile } = useAuth();
+  const { isAuthenticated, user, profile } = useAuth();
   if (!isAuthenticated) {
     return <Navigate to="/register" state={{ requireAccountFirst: true }} replace />;
+  }
+  if (!user?.hasPaidAccess) {
+    return <Navigate to="/activation" replace />;
   }
   if (profile) {
     return <Navigate to="/app" replace />;
@@ -53,8 +69,9 @@ function RequireAccountForSpace({ children }: { children: React.ReactNode }) {
 }
 
 function RequireStudent({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, profile } = useAuth();
+  const { isAuthenticated, user, profile } = useAuth();
   if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (!user?.hasPaidAccess) return <Navigate to="/activation" replace />;
   if (!profile) return <Navigate to="/setup-space" replace />;
   return <>{children}</>;
 }
@@ -78,6 +95,14 @@ export default function App() {
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route
+              path="/activation"
+              element={
+                <RequirePaymentGate>
+                  <PaymentActivationPage />
+                </RequirePaymentGate>
+              }
+            />
+            <Route
               path="/setup-space"
               element={
                 <RequireAccountForSpace>
@@ -86,7 +111,7 @@ export default function App() {
               }
             />
 
-            {/* Student personal workspace (accessible to both students and admins) */}
+            {/* Student personal workspace (accessible to paid students and exempt admins) */}
             <Route
               path="/app"
               element={
@@ -114,6 +139,7 @@ export default function App() {
               }
             >
               <Route index element={<AdminOverviewPage />} />
+              <Route path="payments" element={<AdminPaymentsPage />} />
               <Route path="users" element={<AdminUsersPage />} />
               <Route path="academics" element={<AdminAcademicsPage />} />
               <Route path="storage" element={<AdminStoragePage />} />

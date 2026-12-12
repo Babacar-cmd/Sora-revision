@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { ResourceController, uploadMiddleware } from '../controllers/ResourceController.ts';
-import { requireAuth } from '../middlewares/authMiddleware.ts';
+import { requireAuth, requirePaidAccess } from '../middlewares/authMiddleware.ts';
 
 export const resourceRoutes = Router();
-resourceRoutes.use(requireAuth);
+resourceRoutes.use(requireAuth, requirePaidAccess);
 
 // Notes
 resourceRoutes.get('/subjects/:subjectId/notes', ResourceController.listNotes);

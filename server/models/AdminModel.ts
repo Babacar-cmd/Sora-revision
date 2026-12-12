@@ -18,7 +18,10 @@ export const AdminModel = {
           (SELECT COUNT(*) FROM documents) AS total_documents,
           (SELECT COUNT(*) FROM videos) AS total_videos,
           (SELECT COUNT(*) FROM saved_links) AS total_links,
-          (SELECT COALESCE(SUM(used_bytes), 0) FROM storage_quotas) AS total_storage_bytes
+          (SELECT COALESCE(SUM(used_bytes), 0) FROM storage_quotas) AS total_storage_bytes,
+          (SELECT COUNT(*) FROM payments WHERE status = 'pending') AS pending_payments,
+          (SELECT COUNT(*) FROM payments WHERE status = 'approved') AS approved_payments,
+          (SELECT COALESCE(SUM(amount_fcfa), 0) FROM payments WHERE status = 'approved') AS total_revenue_fcfa
       `)
       .get();
 
@@ -91,6 +94,7 @@ export const AdminModel = {
     const users = db
       .prepare(`
         SELECT u.id, u.first_name, u.last_name, u.email, u.status, u.email_verified_at,
+               u.payment_status, u.paid_at,
                u.last_login_at, u.created_at, r.slug AS role_slug, r.name AS role_name,
                ap.institution_name, ap.country, ap.study_level, ap.field_of_study, ap.specialty, ap.current_academic_year,
                COALESCE(sq.used_bytes, 0) AS used_bytes, COALESCE(sq.quota_bytes, 524288000) AS quota_bytes,
@@ -127,7 +131,22 @@ export const AdminModel = {
     const roleRow = db.prepare(`SELECT id FROM roles WHERE slug = ?`).get(roleSlug) as { id: number } | undefined;
     if (!roleRow) return false;
     db.prepare(`UPDATE users SET role_id = ?, updated_at = datetime('now') WHERE id = ?`).run(roleRow.id, targetId);
+    if (roleSlug === 'admin') {
+      db.prepare(`UPDATE users SET payment_status = 'exempt', updated_at = datetime('now') WHERE id = ?`).run(targetId);
+    }
     return true;
+  },
+
+  updateUserPaymentStatus(targetId: number, paymentStatus: 'paid' | 'unpaid'): void {
+    if (paymentStatus === 'paid') {
+      db.prepare(
+        `UPDATE users SET payment_status = 'paid', paid_at = COALESCE(paid_at, datetime('now')), updated_at = datetime('now') WHERE id = ?`
+      ).run(targetId);
+    } else {
+      db.prepare(`UPDATE users SET payment_status = 'unpaid', paid_at = NULL, updated_at = datetime('now') WHERE id = ?`).run(
+        targetId
+      );
+    }
   },
 
   updateUserQuota(targetId: number, quotaMb: number): void {
@@ -235,6 +254,8 @@ export const AdminModel = {
     maintenance_mode?: boolean;
     general_announcement?: string;
     terms_of_service?: string;
+    subscription_amount_fcfa?: number;
+    payment_phone_number?: string;
   }) {
     const cur = AdminModel.getSettings();
     db.prepare(`
@@ -242,6 +263,7 @@ export const AdminModel = {
       SET app_name = ?, slogan = ?, primary_color = ?, accent_color = ?,
           max_file_size_mb = ?, allowed_extensions = ?, default_quota_mb = ?,
           maintenance_mode = ?, general_announcement = ?, terms_of_service = ?,
+          subscription_amount_fcfa = ?, payment_phone_number = ?,
           updated_at = datetime('now')
       WHERE id = 1
     `).run(
@@ -254,7 +276,9 @@ export const AdminModel = {
       data.default_quota_mb ?? cur.default_quota_mb,
       data.maintenance_mode !== undefined ? (data.maintenance_mode ? 1 : 0) : cur.maintenance_mode,
       data.general_announcement ?? cur.general_announcement,
-      data.terms_of_service ?? cur.terms_of_service
+      data.terms_of_service ?? cur.terms_of_service,
+      data.subscription_amount_fcfa ?? cur.subscription_amount_fcfa ?? 15000,
+      data.payment_phone_number ?? cur.payment_phone_number ?? '+221 78 454 47 15'
     );
     return AdminModel.getSettings();
   },

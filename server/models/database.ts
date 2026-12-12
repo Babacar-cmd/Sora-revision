@@ -291,6 +291,23 @@ db.exec(`
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL CHECK (provider IN ('wave', 'orange_money')),
+    amount_fcfa INTEGER NOT NULL DEFAULT 15000,
+    recipient_phone TEXT NOT NULL DEFAULT '+221 78 454 47 15',
+    sender_phone TEXT NOT NULL,
+    payer_name TEXT NOT NULL DEFAULT '',
+    transaction_ref TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    admin_note TEXT DEFAULT '',
+    reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    reviewed_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
   CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
   CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash);
   CREATE INDEX IF NOT EXISTS idx_academic_years_user ON academic_years(user_id);
@@ -304,7 +321,32 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_links_subject ON saved_links(subject_id);
   CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read);
   CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_logs(created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_payments_user ON payments(user_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status, created_at DESC);
 `);
+
+function ensureColumnExists(table: string, column: string, definition: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+// Safe additive migrations for existing SQLite databases
+ensureColumnExists('users', 'payment_status', `TEXT NOT NULL DEFAULT 'unpaid'`);
+ensureColumnExists('users', 'paid_at', `TEXT`);
+ensureColumnExists('application_settings', 'subscription_amount_fcfa', `INTEGER NOT NULL DEFAULT 15000`);
+ensureColumnExists('application_settings', 'payment_phone_number', `TEXT NOT NULL DEFAULT '+221 78 454 47 15'`);
+
+db.exec(`
+  UPDATE users
+  SET payment_status = 'exempt'
+  WHERE role_id IN (SELECT id FROM roles WHERE slug = 'admin')
+    AND payment_status != 'exempt';
+`);
+
+export const DEFAULT_PAYMENT_AMOUNT_FCFA = 15000;
+export const DEFAULT_PAYMENT_PHONE = '+221 78 454 47 15';
 
 export function seedReferenceData(): void {
   const insertRole = db.prepare(`INSERT OR IGNORE INTO roles (slug, name, description) VALUES (?, ?, ?)`);

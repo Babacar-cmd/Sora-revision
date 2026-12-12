@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { authRoutes } from './server/routes/authRoutes.ts';
+import { paymentRoutes } from './server/routes/paymentRoutes.ts';
 import { academicRoutes } from './server/routes/academicRoutes.ts';
 import { resourceRoutes } from './server/routes/resourceRoutes.ts';
 import { adminRoutes } from './server/routes/adminRoutes.ts';
@@ -21,6 +22,7 @@ app.use((_req, res, next) => {
 
 // Mount MVC API routers
 app.use('/api', authRoutes);
+app.use('/api', paymentRoutes);
 app.use('/api', academicRoutes);
 app.use('/api', resourceRoutes);
 app.use('/api/admin', adminRoutes);

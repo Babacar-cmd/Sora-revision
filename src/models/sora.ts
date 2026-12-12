@@ -8,6 +8,9 @@ export interface AuthUser {
   email: string;
   emailVerifiedAt: string | null;
   status: 'active' | 'suspended';
+  paymentStatus: 'unpaid' | 'pending' | 'paid' | 'rejected' | 'exempt';
+  paidAt: string | null;
+  hasPaidAccess: boolean;
   themeMode: 'light' | 'dark' | 'system';
   themeAccent: string;
   notificationPrefs: Record<string, boolean>;
@@ -212,4 +215,36 @@ export interface ApplicationSettings {
   maintenance_mode: number;
   general_announcement: string;
   terms_of_service: string;
+  subscription_amount_fcfa?: number;
+  payment_phone_number?: string;
+}
+
+export type PaymentProvider = 'wave' | 'orange_money';
+export type PaymentRecordStatus = 'pending' | 'approved' | 'rejected';
+
+export interface PaymentConfig {
+  amountFcfa: number;
+  recipientPhone: string;
+  providers: Array<{ id: PaymentProvider; label: string }>;
+}
+
+export interface PaymentRecord {
+  id: number;
+  user_id: number;
+  provider: PaymentProvider;
+  amount_fcfa: number;
+  recipient_phone: string;
+  sender_phone: string;
+  payer_name: string;
+  transaction_ref: string;
+  status: PaymentRecordStatus;
+  admin_note: string;
+  reviewed_by: number | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  user_first_name?: string;
+  user_last_name?: string;
+  user_email?: string;
+  reviewer_email?: string | null;
 }

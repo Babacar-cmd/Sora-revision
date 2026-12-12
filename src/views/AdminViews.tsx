@@ -13,6 +13,8 @@ import {
 } from 'recharts';
 import {
   AlertTriangle,
+  CheckCircle2,
+  Clock,
   Flag,
   Lock,
   Megaphone,
@@ -20,12 +22,14 @@ import {
   Trash2,
   UserCheck,
   UserX,
+  XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiRequest, ApiError } from '../models/apiClient';
 import { formatBytes, formatDateTime, formatShortDate } from '../lib/utils';
-import type { ActivityLogItem, ApplicationSettings } from '../models/sora';
-import { Button, ConfirmDialog, FieldLabel, Input, Select, SkeletonRows, Textarea } from './components/ui/primitives';
+import type { ActivityLogItem, ApplicationSettings, PaymentConfig, PaymentRecord } from '../models/sora';
+import { Button, ConfirmDialog, FieldLabel, Input, Modal, Select, SkeletonRows, Textarea } from './components/ui/primitives';
+import { OrangeMoneyMark, WaveMark } from './PaymentActivationView';
 
 // ======================= ADMIN OVERVIEW =======================
 export function AdminOverviewPage() {
@@ -46,13 +50,17 @@ export function AdminOverviewPage() {
   const s = data?.summary || {};
   const kpis = [
     { label: 'Utilisateurs totaux', value: s.total_users ?? 0, sub: `${s.active_users ?? 0} actifs` },
+    {
+      label: 'Recettes validées',
+      value: `${(s.total_revenue_fcfa ?? 0).toLocaleString('fr-FR')} F`,
+      sub: `${s.approved_payments ?? 0} validé(s) · ${s.pending_payments ?? 0} en attente`,
+    },
     { label: 'Étudiants', value: s.total_students ?? 0, sub: `${s.total_admins ?? 0} admin(s)` },
     { label: 'Établissements', value: s.total_institutions ?? 0, sub: 'Référencés' },
     { label: 'Semestres créés', value: s.total_semesters ?? 0, sub: `${s.total_units ?? 0} UE` },
     { label: 'Matières', value: s.total_subjects ?? 0, sub: `${s.total_notes ?? 0} notes` },
     { label: 'Documents stockés', value: s.total_documents ?? 0, sub: `${s.total_videos ?? 0} vidéos · ${s.total_links ?? 0} liens` },
     { label: 'Stockage cumulé', value: formatBytes(s.total_storage_bytes ?? 0), sub: 'Tous utilisateurs' },
-    { label: 'Années académiques', value: s.total_years ?? 0, sub: 'Actives & archivées' },
   ];
 
   return (
@@ -121,6 +129,306 @@ export function AdminOverviewPage() {
   );
 }
 
+// ======================= ADMIN PAYMENTS VALIDATION =======================
+export function AdminPaymentsPage() {
+  const qc = useQueryClient();
+  const [statusFilter, setStatusFilter] = useState<string>('');
+  const [providerFilter, setProviderFilter] = useState<string>('');
+  const [q, setQ] = useState('');
+  const [rejectTarget, setRejectTarget] = useState<PaymentRecord | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [busyId, setBusyId] = useState<number | null>(null);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['admin-payments', statusFilter, providerFilter, q],
+    queryFn: () =>
+      apiRequest<{
+        payments: PaymentRecord[];
+        stats: Record<string, number>;
+        config: PaymentConfig;
+      }>(
+        `/api/admin/payments?status=${encodeURIComponent(statusFilter)}&provider=${encodeURIComponent(providerFilter)}&q=${encodeURIComponent(q)}`
+      ),
+  });
+
+  const handleReview = async (paymentId: number, decision: 'approved' | 'rejected', adminNote = '') => {
+    setBusyId(paymentId);
+    try {
+      await apiRequest(`/api/admin/payments/${paymentId}/review`, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision, admin_note: adminNote }),
+      });
+      toast.success(
+        decision === 'approved'
+          ? 'Paiement validé ! L’accès SORA de l’utilisateur est maintenant actif.'
+          : 'Paiement refusé et utilisateur notifié.'
+      );
+      setRejectTarget(null);
+      setRejectReason('');
+      qc.invalidateQueries({ queryKey: ['admin-payments'] });
+      qc.invalidateQueries({ queryKey: ['admin-overview'] });
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Action impossible.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const stats = data?.stats || {};
+  const config = data?.config || { amountFcfa: 15000, recipientPhone: '+221 78 454 47 15' };
+  const payments = data?.payments || [];
+
+  return (
+    <div className="space-y-6">
+      <div className="border-b border-slate-200 pb-5 dark:border-slate-800">
+        <p className="text-xs font-medium text-accent">
+          Tarif actif : {config.amountFcfa.toLocaleString('fr-FR')} FCFA · Numéro Wave & Orange Money : {config.recipientPhone}
+        </p>
+        <h1 className="mt-1 font-display text-2xl font-bold text-[#0B162C] dark:text-white">
+          Validation des paiements
+        </h1>
+        <p className="mt-1 text-sm text-slate-500">
+          Vérifie les références Wave et Orange Money soumises par les étudiants pour activer leur accès SORA. Les administrateurs sont exemptés.
+        </p>
+      </div>
+
+      {/* KPI Strip */}
+      <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D1526]">
+          <p className="text-xs font-medium text-slate-500">En attente</p>
+          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+            {stats.pending_count ?? 0}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-400">À vérifier</p>
+        </div>
+        <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D1526]">
+          <p className="text-xs font-medium text-slate-500">Paiements validés</p>
+          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+            {stats.approved_count ?? 0}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-400">
+            {stats.wave_approved_count ?? 0} Wave · {stats.orange_approved_count ?? 0} Orange Money
+          </p>
+        </div>
+        <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D1526]">
+          <p className="text-xs font-medium text-slate-500">Recettes totales</p>
+          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#0B162C] dark:text-white">
+            {(stats.total_revenue_fcfa ?? 0).toLocaleString('fr-FR')} <span className="text-xs font-normal text-slate-400">FCFA</span>
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-400">Cumul des accès validés</p>
+        </div>
+        <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D1526]">
+          <p className="text-xs font-medium text-slate-500">Refusés</p>
+          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-slate-700 dark:text-slate-300">
+            {stats.rejected_count ?? 0}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-400">Références rejetées</p>
+        </div>
+      </section>
+
+      {/* Filters */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-[#0D1526]">
+          {[
+            { value: '', label: 'Tous' },
+            { value: 'pending', label: 'En attente' },
+            { value: 'approved', label: 'Validés' },
+            { value: 'rejected', label: 'Refusés' },
+          ].map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              onClick={() => setStatusFilter(tab.value)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                statusFilter === tab.value
+                  ? 'bg-[#0B162C] text-white dark:bg-blue-600'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Select
+            value={providerFilter}
+            onChange={(e) => setProviderFilter(e.target.value)}
+            className="w-full sm:w-40"
+          >
+            <option value="">Tous opérateurs</option>
+            <option value="wave">Wave</option>
+            <option value="orange_money">Orange Money</option>
+          </Select>
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Référence, numéro, e-mail..."
+              className="pl-9"
+            />
+          </div>
+        </div>
+      </div>
+
+      {isLoading ? (
+        <SkeletonRows count={4} />
+      ) : payments.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-[#0D1526]">
+          Aucun versement ne correspond aux critères sélectionnés.
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0D1526]">
+          <table className="w-full min-w-[820px] text-left text-xs">
+            <thead className="border-b border-slate-100 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-slate-900/40">
+              <tr>
+                <th className="px-4 py-3 font-medium">Étudiant</th>
+                <th className="px-4 py-3 font-medium">Opérateur</th>
+                <th className="px-4 py-3 font-medium">Expéditeur & Référence</th>
+                <th className="px-4 py-3 font-medium text-right">Montant</th>
+                <th className="px-4 py-3 font-medium">Date</th>
+                <th className="px-4 py-3 font-medium">Statut</th>
+                <th className="px-4 py-3 font-medium text-right">Décision</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {payments.map((p) => (
+                <tr key={p.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/30">
+                  <td className="px-4 py-3">
+                    <p className="font-semibold text-slate-900 dark:text-white">
+                      {p.user_first_name} {p.user_last_name}
+                    </p>
+                    <p className="text-slate-500">{p.user_email}</p>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-2">
+                      {p.provider === 'wave' ? (
+                        <WaveMark className="h-6 w-6 shrink-0" />
+                      ) : (
+                        <OrangeMoneyMark className="h-6 w-6 shrink-0" />
+                      )}
+                      <span className="font-medium text-slate-800 dark:text-slate-200">
+                        {p.provider === 'wave' ? 'Wave' : 'Orange Money'}
+                      </span>
+                    </div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <p className="font-mono font-semibold text-accent">{p.transaction_ref}</p>
+                    <p className="font-mono text-slate-500 tabular-nums">
+                      {p.sender_phone} {p.payer_name ? `· ${p.payer_name}` : ''}
+                    </p>
+                    {p.admin_note && <p className="mt-0.5 text-[11px] text-slate-400">Note : {p.admin_note}</p>}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
+                    {p.amount_fcfa.toLocaleString('fr-FR')} FCFA
+                  </td>
+                  <td className="px-4 py-3 font-mono tabular-nums text-slate-500">
+                    {formatDateTime(p.created_at)}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span
+                      className={`inline-flex items-center gap-1 font-medium ${
+                        p.status === 'approved'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : p.status === 'pending'
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-red-600 dark:text-red-400'
+                      }`}
+                    >
+                      {p.status === 'approved' && <CheckCircle2 className="h-3.5 w-3.5" />}
+                      {p.status === 'pending' && <Clock className="h-3.5 w-3.5" />}
+                      {p.status === 'rejected' && <XCircle className="h-3.5 w-3.5" />}
+                      {p.status === 'approved' ? 'Validé' : p.status === 'pending' ? 'En attente' : 'Refusé'}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {p.status === 'pending' ? (
+                      <div className="inline-flex items-center gap-1.5">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={busyId === p.id}
+                          onClick={() => handleReview(p.id, 'approved')}
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Valider
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={busyId === p.id}
+                          onClick={() => {
+                            setRejectTarget(p);
+                            setRejectReason('');
+                          }}
+                        >
+                          <XCircle className="h-3.5 w-3.5 text-red-600" />
+                          Refuser
+                        </Button>
+                      </div>
+                    ) : p.status === 'rejected' ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busyId === p.id}
+                        onClick={() => handleReview(p.id, 'approved')}
+                      >
+                        Valider finalement
+                      </Button>
+                    ) : (
+                      <span className="text-[11px] text-slate-400">
+                        {p.reviewed_at ? formatShortDate(p.reviewed_at) : 'Actif'}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <Modal
+        open={Boolean(rejectTarget)}
+        onClose={() => setRejectTarget(null)}
+        title="Refuser ce versement"
+        description={
+          rejectTarget
+            ? `Référence ${rejectTarget.transaction_ref} (${rejectTarget.user_email}) — indique le motif afin que l’utilisateur puisse corriger sa soumission.`
+            : undefined
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <FieldLabel htmlFor="reject-reason">Motif du refus (visible par l’utilisateur)</FieldLabel>
+            <Textarea
+              id="reject-reason"
+              rows={3}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Ex. Référence introuvable sur le compte +221 78 454 47 15 ou montant insuffisant."
+            />
+          </div>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button variant="outline" onClick={() => setRejectTarget(null)}>
+              Annuler
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={!rejectTarget || busyId === rejectTarget.id}
+              onClick={() => rejectTarget && handleReview(rejectTarget.id, 'rejected', rejectReason)}
+            >
+              Confirmer le refus
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
 // ======================= ADMIN USERS PAGE =======================
 export function AdminUsersPage() {
   const qc = useQueryClient();
@@ -140,6 +448,7 @@ export function AdminUsersPage() {
           last_name: string;
           email: string;
           status: 'active' | 'suspended';
+          payment_status?: 'unpaid' | 'pending' | 'paid' | 'rejected' | 'exempt';
           role_slug: 'student' | 'admin';
           role_name: string;
           institution_name: string;
@@ -204,12 +513,13 @@ export function AdminUsersPage() {
         <SkeletonRows count={4} />
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0D1526]">
-          <table className="w-full min-w-[760px] text-left text-xs">
+          <table className="w-full min-w-[860px] text-left text-xs">
             <thead className="border-b border-slate-100 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-slate-900/40">
               <tr>
                 <th className="px-4 py-3 font-medium">Utilisateur</th>
                 <th className="px-4 py-3 font-medium">Parcours</th>
                 <th className="px-4 py-3 font-medium">Rôle</th>
+                <th className="px-4 py-3 font-medium">Accès 15 000 F</th>
                 <th className="px-4 py-3 font-medium">Statut</th>
                 <th className="px-4 py-3 font-medium text-right">Stockage</th>
                 <th className="px-4 py-3 font-medium">Dernière connexion</th>
@@ -217,80 +527,122 @@ export function AdminUsersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {(data?.users || []).map((u) => (
-                <tr key={u.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/30">
-                  <td className="px-4 py-3">
-                    <p className="font-semibold text-slate-900 dark:text-white">
-                      {u.first_name} {u.last_name}
-                    </p>
-                    <p className="text-slate-500">{u.email}</p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="text-slate-800 dark:text-slate-200">{u.institution_name || '—'}</p>
-                    <p className="text-slate-500">
-                      {u.study_level || '—'} · {u.field_of_study || '—'}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Select
-                      value={u.role_slug}
-                      onChange={(e) => updateUser(u.id, { role_slug: e.target.value }, 'Rôle mis à jour.')}
-                      className="h-8 w-32 text-xs"
-                    >
-                      <option value="student">Étudiant</option>
-                      <option value="admin">Administrateur</option>
-                    </Select>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`font-medium ${
-                        u.status === 'active' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
-                      }`}
-                    >
-                      {u.status === 'active' ? 'Actif' : 'Suspendu'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                    {formatBytes(u.used_bytes)} / {formatBytes(u.quota_bytes)}
-                  </td>
-                  <td className="px-4 py-3 font-mono tabular-nums text-slate-500">
-                    {u.last_login_at ? formatDateTime(u.last_login_at) : '—'}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() =>
-                          updateUser(
-                            u.id,
-                            { status: u.status === 'active' ? 'suspended' : 'active' },
-                            u.status === 'active' ? 'Compte suspendu.' : 'Compte réactivé.'
-                          )
-                        }
+              {(data?.users || []).map((u) => {
+                const isAdminRow = u.role_slug === 'admin';
+                const payStatus = isAdminRow ? 'exempt' : u.payment_status || 'unpaid';
+                return (
+                  <tr key={u.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/30">
+                    <td className="px-4 py-3">
+                      <p className="font-semibold text-slate-900 dark:text-white">
+                        {u.first_name} {u.last_name}
+                      </p>
+                      <p className="text-slate-500">{u.email}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="text-slate-800 dark:text-slate-200">{u.institution_name || '—'}</p>
+                      <p className="text-slate-500">
+                        {u.study_level || '—'} · {u.field_of_study || '—'}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Select
+                        value={u.role_slug}
+                        onChange={(e) => updateUser(u.id, { role_slug: e.target.value }, 'Rôle mis à jour.')}
+                        className="h-8 w-32 text-xs"
                       >
-                        {u.status === 'active' ? (
-                          <>
-                            <UserX className="h-3.5 w-3.5 text-amber-600" /> Suspendre
-                          </>
-                        ) : (
-                          <>
-                            <UserCheck className="h-3.5 w-3.5 text-emerald-600" /> Réactiver
-                          </>
-                        )}
-                      </Button>
-                      <button
-                        type="button"
-                        aria-label="Supprimer le compte"
-                        onClick={() => setDeleteTarget({ id: u.id, email: u.email })}
-                        className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                        <option value="student">Étudiant</option>
+                        <option value="admin">Administrateur</option>
+                      </Select>
+                    </td>
+                    <td className="px-4 py-3">
+                      {isAdminRow ? (
+                        <span className="font-medium text-blue-600 dark:text-blue-400">Admin (exempté)</span>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`font-medium ${
+                              payStatus === 'paid'
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : payStatus === 'pending'
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            {payStatus === 'paid'
+                              ? 'Payé'
+                              : payStatus === 'pending'
+                                ? 'En attente'
+                                : payStatus === 'rejected'
+                                  ? 'Refusé'
+                                  : 'Non payé'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateUser(
+                                u.id,
+                                { payment_status: payStatus === 'paid' ? 'unpaid' : 'paid' },
+                                payStatus === 'paid' ? 'Accès payant révoqué.' : 'Accès SORA activé manuellement.'
+                              )
+                            }
+                            className="text-[11px] font-medium text-accent hover:underline cursor-pointer"
+                          >
+                            {payStatus === 'paid' ? 'Révoquer' : 'Activer'}
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`font-medium ${
+                          u.status === 'active' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
+                        }`}
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                        {u.status === 'active' ? 'Actif' : 'Suspendu'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                      {formatBytes(u.used_bytes)} / {formatBytes(u.quota_bytes)}
+                    </td>
+                    <td className="px-4 py-3 font-mono tabular-nums text-slate-500">
+                      {u.last_login_at ? formatDateTime(u.last_login_at) : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() =>
+                            updateUser(
+                              u.id,
+                              { status: u.status === 'active' ? 'suspended' : 'active' },
+                              u.status === 'active' ? 'Compte suspendu.' : 'Compte réactivé.'
+                            )
+                          }
+                        >
+                          {u.status === 'active' ? (
+                            <>
+                              <UserX className="h-3.5 w-3.5 text-amber-600" /> Suspendre
+                            </>
+                          ) : (
+                            <>
+                              <UserCheck className="h-3.5 w-3.5 text-emerald-600" /> Réactiver
+                            </>
+                          )}
+                        </Button>
+                        <button
+                          type="button"
+                          aria-label="Supprimer le compte"
+                          onClick={() => setDeleteTarget({ id: u.id, email: u.email })}
+                          className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -507,10 +859,13 @@ export function AdminSettingsPage() {
           maintenance_mode: Boolean(current.maintenance_mode),
           general_announcement: current.general_announcement,
           terms_of_service: current.terms_of_service,
+          subscription_amount_fcfa: Number(current.subscription_amount_fcfa ?? 15000),
+          payment_phone_number: current.payment_phone_number || '+221 78 454 47 15',
         }),
       });
       toast.success('Paramètres globaux mis à jour.');
       qc.invalidateQueries({ queryKey: ['admin-settings'] });
+      qc.invalidateQueries({ queryKey: ['admin-payments'] });
       qc.invalidateQueries({ queryKey: ['public-config'] });
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Erreur.');
@@ -549,6 +904,24 @@ export function AdminSettingsPage() {
           <div>
             <FieldLabel>Slogan</FieldLabel>
             <Input value={current.slogan || ''} onChange={(e) => setDraft({ ...draft, slogan: e.target.value })} />
+          </div>
+          <div>
+            <FieldLabel>Montant d’accès SORA (FCFA)</FieldLabel>
+            <Input
+              type="number"
+              min={500}
+              value={current.subscription_amount_fcfa ?? 15000}
+              onChange={(e) => setDraft({ ...draft, subscription_amount_fcfa: Number(e.target.value) })}
+              className="font-mono"
+            />
+          </div>
+          <div>
+            <FieldLabel>Numéro destination Wave / Orange Money</FieldLabel>
+            <Input
+              value={current.payment_phone_number ?? '+221 78 454 47 15'}
+              onChange={(e) => setDraft({ ...draft, payment_phone_number: e.target.value })}
+              className="font-mono"
+            />
           </div>
           <div>
             <FieldLabel>Taille max par fichier (Mo)</FieldLabel>
@@ -665,6 +1038,9 @@ export function AdminLogsPage() {
           <option value="">Toutes les actions</option>
           <option value="login">Connexions</option>
           <option value="register">Inscriptions</option>
+          <option value="payment_submit">Soumissions paiement</option>
+          <option value="payment_approve">Paiements validés</option>
+          <option value="payment_reject">Paiements refusés</option>
           <option value="create">Créations</option>
           <option value="update">Modifications</option>
           <option value="delete">Suppressions</option>

@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import { AuthController } from '../controllers/AuthController.ts';
-import { rateLimit, requireAuth } from '../middlewares/authMiddleware.ts';
+import { rateLimit, requireAuth, requirePaidAccess } from '../middlewares/authMiddleware.ts';
 
 export const authRoutes = Router();
 
 authRoutes.get('/public/config', AuthController.getPublicConfig);
 authRoutes.post('/auth/register', rateLimit(20, 10 * 60 * 1000), AuthController.register);
-authRoutes.post('/auth/setup-space', requireAuth, AuthController.setupSpace);
+authRoutes.post('/auth/setup-space', requireAuth, requirePaidAccess, AuthController.setupSpace);
 authRoutes.post('/auth/login', rateLimit(25, 10 * 60 * 1000), AuthController.login);
 authRoutes.post('/auth/logout', requireAuth, AuthController.logout);
 authRoutes.get('/auth/me', requireAuth, AuthController.me);

@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { AcademicController } from '../controllers/AcademicController.ts';
-import { requireAuth } from '../middlewares/authMiddleware.ts';
+import { requireAuth, requirePaidAccess } from '../middlewares/authMiddleware.ts';
 
 export const academicRoutes = Router();
-academicRoutes.use(requireAuth);
+academicRoutes.use(requireAuth, requirePaidAccess);
 
 academicRoutes.get('/dashboard', AcademicController.getDashboard);
 academicRoutes.get('/academics/tree', AcademicController.getTree);
