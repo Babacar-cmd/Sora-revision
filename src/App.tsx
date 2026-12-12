@@ -3,20 +3,20 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
 import { registerSW } from 'virtual:pwa-register';
-import { AuthProvider, useAuth } from './context/AuthContext';
-import { LandingPage } from './pages/LandingPage';
-import { ForgotPasswordPage, LoginPage, RegisterPage, SetupSpacePage } from './pages/AuthPages';
-import { StudentLayout } from './components/layout/StudentLayout';
-import { StudentDashboardPage } from './pages/StudentDashboardPage';
-import { AcademicsPage } from './pages/AcademicsPage';
-import { SubjectWorkspacePage } from './pages/SubjectWorkspacePage';
+import { AuthProvider, useAuth } from './controllers/AuthController';
+import { LandingPage } from './views/LandingView';
+import { ForgotPasswordPage, LoginPage, RegisterPage, SetupSpacePage } from './views/AuthViews';
+import { StudentLayout } from './views/layouts/StudentLayout';
+import { StudentDashboardPage } from './views/StudentDashboardView';
+import { AcademicsPage } from './views/AcademicsView';
+import { SubjectWorkspacePage } from './views/SubjectWorkspaceView';
 import {
   FavoritesPage,
   GlobalSearchPage,
   NotificationsPage,
   StudentSettingsPage,
-} from './pages/FavoritesSearchNotificationsPages';
-import { AdminLayout } from './components/layout/AdminLayout';
+} from './views/FavoritesSearchNotificationsViews';
+import { AdminLayout } from './views/layouts/AdminLayout';
 import {
   AdminAcademicsPage,
   AdminLogsPage,
@@ -24,7 +24,7 @@ import {
   AdminSettingsPage,
   AdminStoragePage,
   AdminUsersPage,
-} from './pages/AdminPages';
+} from './views/AdminViews';
 
 // Register PWA Service Worker with auto-update
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {

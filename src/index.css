@@ -58,6 +58,19 @@
 html {
   font-family: var(--font-sans);
   scroll-behavior: smooth;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  overflow-x: clip;
+  min-height: 100dvh;
+}
+
+button,
+a,
+[role="button"] {
+  touch-action: manipulation;
 }
 
 h1, h2, h3, h4, .font-display {
@@ -70,6 +83,18 @@ h1, h2, h3, h4, .font-display {
 
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .btn-accent {
