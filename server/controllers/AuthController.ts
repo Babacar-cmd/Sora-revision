@@ -1,15 +1,20 @@
-import { timingSafeEqual } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { AuthModel } from '../models/AuthModel.ts';
 import { logActivity } from '../models/database.ts';
-import type { AuthedRequest } from '../middlewares/authMiddleware.ts';
+import { parsePositiveIntId, type AuthedRequest } from '../middlewares/authMiddleware.ts';
+
+const passwordSchema = z
+  .string()
+  .min(8, 'Le mot de passe doit contenir au moins 8 caractères.')
+  .max(128, 'Le mot de passe est trop long.')
+  .refine((val) => val.trim().length >= 8, 'Le mot de passe ne peut pas être composé uniquement d’espaces.');
 
 const registerSchema = z.object({
   first_name: z.string().trim().min(2).max(80),
   last_name: z.string().trim().min(2).max(80),
   email: z.string().trim().email().max(160),
-  password: z.string().min(8).max(128),
+  password: passwordSchema,
   as_admin: z.boolean().optional().default(false),
   admin_passcode: z.string().max(128).optional().default(''),
 });
@@ -39,40 +44,29 @@ export const AuthController = {
   register(req: Request, res: Response) {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Veuillez vérifier tous les champs du formulaire (mot de passe de 8 caractères minimum).' });
+      return res
+        .status(400)
+        .json({ error: 'Veuillez vérifier tous les champs du formulaire (mot de passe de 8 caractères minimum).' });
     }
 
     const data = parsed.data;
-    if (AuthModel.findUserByEmail(data.email)) {
-      return res.status(409).json({ error: 'Un compte existe déjà avec cette adresse e-mail.' });
-    }
+    const envPasscode = (process.env.SORA_ADMIN_PASSCODE || '').trim();
 
-    let roleSlug: 'student' | 'admin' = 'student';
-    if (data.as_admin) {
-      const envPasscode = (process.env.SORA_ADMIN_PASSCODE || '').trim();
-      const adminCount = AuthModel.countAdmins();
-
-      if (envPasscode) {
-        const a = Buffer.from(data.admin_passcode);
-        const b = Buffer.from(envPasscode);
-        const valid = a.length === b.length && timingSafeEqual(a, b);
-        if (!valid) return res.status(403).json({ error: 'Code administrateur invalide.' });
-        roleSlug = 'admin';
-      } else if (adminCount === 0) {
-        roleSlug = 'admin';
-      } else {
-        return res.status(403).json({ error: 'La configuration initiale administrateur est déjà verrouillée.' });
-      }
-    }
-
-    const { userId, verificationToken } = AuthModel.createUserAccount({
+    const created = AuthModel.createUserAccountAtomic({
       firstName: data.first_name,
       lastName: data.last_name,
       email: data.email,
       password: data.password,
-      roleSlug,
+      requestAdmin: data.as_admin,
+      adminPasscode: data.admin_passcode,
+      envPasscode,
     });
 
+    if (!created.ok) {
+      return res.status(created.status).json({ error: created.error });
+    }
+
+    const { userId, roleSlug, verificationToken } = created;
     const session = AuthModel.createSession(userId, req.headers['user-agent'] || '', req.ip || '');
     const user = AuthModel.getUserById(userId);
 
@@ -119,11 +113,16 @@ export const AuthController = {
   },
 
   login(req: Request, res: Response) {
-    const parsed = z.object({ email: z.string().trim().email(), password: z.string().min(1) }).safeParse(req.body);
+    const parsed = z.object({ email: z.string().trim().email().max(160), password: z.string().min(1).max(128) }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Identifiants invalides.' });
 
     const row = AuthModel.findUserByEmail(parsed.data.email);
-    if (!row || !AuthModel.verifyPassword(parsed.data.password, row.password_hash, row.password_salt)) {
+    if (!row) {
+      AuthModel.performDummyPasswordWork(parsed.data.password);
+      return res.status(401).json({ error: 'Adresse e-mail ou mot de passe incorrect.' });
+    }
+
+    if (!AuthModel.verifyPassword(parsed.data.password, row.password_hash, row.password_salt)) {
       return res.status(401).json({ error: 'Adresse e-mail ou mot de passe incorrect.' });
     }
     if (row.status === 'suspended') {
@@ -173,7 +172,7 @@ export const AuthController = {
   },
 
   verifyEmail(req: AuthedRequest, res: Response) {
-    const parsed = z.object({ token: z.string().trim().min(4) }).safeParse(req.body);
+    const parsed = z.object({ token: z.string().trim().min(4).max(128) }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Code de vérification invalide.' });
 
     const verified = AuthModel.verifyEmailToken(req.user!.id, parsed.data.token);
@@ -183,24 +182,37 @@ export const AuthController = {
   },
 
   forgotPassword(req: Request, res: Response) {
-    const parsed = z.object({ email: z.string().trim().email() }).safeParse(req.body);
+    const parsed = z.object({ email: z.string().trim().email().max(160) }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Adresse e-mail invalide.' });
 
     const user = AuthModel.findUserByEmail(parsed.data.email);
-    if (!user) {
-      return res.json({ message: 'Si un compte correspond à cette adresse, un code de réinitialisation a été généré.' });
+    if (user && user.status === 'active') {
+      // Generate & hash reset token server-side ONLY; never leak the raw reset code in HTTP responses
+      AuthModel.createPasswordResetCode(user.id);
+      logActivity({
+        userId: user.id,
+        actorEmail: user.email,
+        action: 'password_reset_request',
+        entityType: 'user',
+        entityId: user.id,
+        details: 'Demande de réinitialisation de mot de passe enregistrée',
+      });
     }
 
-    const previewResetCode = AuthModel.createPasswordResetCode(user.id);
+    // Uniform neutral response prevents both account takeover and email enumeration
     res.json({
-      message: 'Code de réinitialisation généré (valable 30 minutes).',
-      previewResetCode,
+      message:
+        'Si un compte actif correspond à cette adresse, une demande de réinitialisation a été enregistrée. Utilisez le code transmis par votre canal sécurisé ou contactez l’administration SORA.',
     });
   },
 
   resetPassword(req: Request, res: Response) {
     const parsed = z
-      .object({ email: z.string().trim().email(), code: z.string().trim().min(6), new_password: z.string().min(8).max(128) })
+      .object({
+        email: z.string().trim().email().max(160),
+        code: z.string().trim().min(6).max(64),
+        new_password: passwordSchema,
+      })
       .safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Paramètres invalides (8 caractères minimum).' });
 
@@ -216,6 +228,43 @@ export const AuthController = {
       entityType: 'user',
       entityId: user.id,
       details: 'Réinitialisation du mot de passe réussie',
+    });
+
+    res.json({ ok: true });
+  },
+
+  changePassword(req: AuthedRequest, res: Response) {
+    const parsed = z
+      .object({
+        current_password: z.string().min(1).max(128),
+        new_password: passwordSchema,
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Veuillez fournir votre mot de passe actuel et un nouveau mot de passe (8 caractères min.).' });
+    }
+    if (parsed.data.current_password === parsed.data.new_password) {
+      return res.status(400).json({ error: 'Le nouveau mot de passe doit être différent de l’actuel.' });
+    }
+
+    const ok = AuthModel.changePassword(
+      req.user!.id,
+      parsed.data.current_password,
+      parsed.data.new_password,
+      req.sessionTokenHash
+    );
+    if (!ok) {
+      return res.status(401).json({ error: 'Mot de passe actuel incorrect.' });
+    }
+
+    logActivity({
+      userId: req.user!.id,
+      actorEmail: req.user!.email,
+      actorRole: req.user!.roleSlug,
+      action: 'password_change',
+      entityType: 'user',
+      entityId: req.user!.id,
+      details: 'Changement de mot de passe (autres sessions révoquées)',
     });
 
     res.json({ ok: true });
@@ -245,7 +294,9 @@ export const AuthController = {
   },
 
   revokeSession(req: AuthedRequest, res: Response) {
-    AuthModel.revokeUserSession(Number(req.params.id), req.user!.id);
+    const sessionId = parsePositiveIntId(req.params.id);
+    if (!sessionId) return res.status(400).json({ error: 'Identifiant de session invalide.' });
+    AuthModel.revokeUserSession(sessionId, req.user!.id);
     res.json({ revoked: true });
   },
 };

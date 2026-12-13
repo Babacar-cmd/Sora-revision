@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
 import { db, seedStarterAcademicSpace } from './database.ts';
 
+const DUMMY_SCRYPT_SALT = '00000000000000000000000000000000';
+const MAX_ACTIVE_SESSIONS_PER_USER = 10;
+
 export interface AuthUser {
   id: number;
   roleId: number;
@@ -28,10 +31,16 @@ export const AuthModel = {
   },
 
   verifyPassword(password: string, storedHash: string, salt: string): boolean {
+    if (!storedHash || !salt || storedHash.length !== 128) return false;
     const candidate = crypto.scryptSync(password, salt, 64);
     const expected = Buffer.from(storedHash, 'hex');
     if (candidate.length !== expected.length) return false;
     return crypto.timingSafeEqual(candidate, expected);
+  },
+
+  /** Runs a constant-work dummy derivation to prevent timing-based account enumeration. */
+  performDummyPasswordWork(password: string): void {
+    crypto.scryptSync(password || 'dummy', DUMMY_SCRYPT_SALT, 64);
   },
 
   hashToken(rawToken: string): string {
@@ -45,7 +54,7 @@ export const AuthModel = {
   getPublicConfig() {
     const settings = db
       .prepare(
-        `SELECT app_name, slogan, logo_url, primary_color, accent_color, max_file_size_mb, allowed_extensions, maintenance_mode, general_announcement, terms_of_service, subscription_amount_fcfa, payment_phone_number FROM application_settings WHERE id = 1`
+        `SELECT app_name, slogan, logo_url, primary_color, accent_color, max_file_size_mb, allowed_extensions, maintenance_mode, general_announcement, terms_of_service, subscription_amount_fcfa FROM application_settings WHERE id = 1`
       )
       .get();
     const institutions = db.prepare(`SELECT id, name, country, city FROM institutions ORDER BY name ASC`).all();
@@ -69,6 +78,12 @@ export const AuthModel = {
       .get(email.toLowerCase()) as
       | { id: number; email: string; password_hash: string; password_salt: string; status: string }
       | undefined;
+  },
+
+  findUserCredentialsById(userId: number) {
+    return db
+      .prepare(`SELECT id, email, password_hash, password_salt FROM users WHERE id = ?`)
+      .get(userId) as { id: number; email: string; password_hash: string; password_salt: string } | undefined;
   },
 
   getUserById(userId: number): AuthUser | null {
@@ -139,42 +154,96 @@ export const AuthModel = {
     };
   },
 
-  createUserAccount(input: {
+  /**
+   * Atomically creates a user account inside a write-locked SQLite transaction
+   * to eliminate race conditions on duplicate emails and one-time initial admin claims.
+   */
+  createUserAccountAtomic(input: {
     firstName: string;
     lastName: string;
     email: string;
     password: string;
-    roleSlug: 'student' | 'admin';
-  }): { userId: number; verificationToken: string } {
-    const roleRow = db.prepare(`SELECT id FROM roles WHERE slug = ?`).get(input.roleSlug) as { id: number };
+    requestAdmin: boolean;
+    adminPasscode: string;
+    envPasscode: string;
+  }):
+    | { ok: true; userId: number; roleSlug: 'student' | 'admin'; verificationToken: string }
+    | { ok: false; status: number; error: string } {
+    const normalizedEmail = input.email.toLowerCase();
     const { hash, salt } = AuthModel.hashPassword(input.password);
-    const verificationToken = AuthModel.generateRawToken().slice(0, 24);
-    const initialPaymentStatus = input.roleSlug === 'admin' ? 'exempt' : 'unpaid';
+    const rawVerificationToken = AuthModel.generateRawToken().slice(0, 24);
+    const verificationTokenHash = AuthModel.hashToken(rawVerificationToken);
 
-    const userRes = db
-      .prepare(`
-        INSERT INTO users (role_id, first_name, last_name, email, password_hash, password_salt, verification_token, payment_status, last_login_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-      `)
-      .run(
-        roleRow.id,
-        input.firstName,
-        input.lastName,
-        input.email.toLowerCase(),
-        hash,
-        salt,
-        verificationToken,
-        initialPaymentStatus
-      );
-    const userId = Number(userRes.lastInsertRowid);
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const existing = db.prepare(`SELECT id FROM users WHERE email = ?`).get(normalizedEmail);
+      if (existing) {
+        db.exec('ROLLBACK');
+        return { ok: false, status: 409, error: 'Un compte existe déjà avec cette adresse e-mail.' };
+      }
 
-    const appSettings = db.prepare(`SELECT default_quota_mb FROM application_settings WHERE id = 1`).get() as
-      | { default_quota_mb: number }
-      | undefined;
-    const quotaBytes = (appSettings?.default_quota_mb ?? 500) * 1024 * 1024;
-    db.prepare(`INSERT INTO storage_quotas (user_id, quota_bytes, used_bytes) VALUES (?, ?, 0)`).run(userId, quotaBytes);
+      let roleSlug: 'student' | 'admin' = 'student';
+      if (input.requestAdmin) {
+        if (input.envPasscode) {
+          const a = Buffer.from(input.adminPasscode, 'utf8');
+          const b = Buffer.from(input.envPasscode, 'utf8');
+          const valid = a.length === b.length && crypto.timingSafeEqual(a, b);
+          if (!valid) {
+            db.exec('ROLLBACK');
+            return { ok: false, status: 403, error: 'Code administrateur invalide.' };
+          }
+          roleSlug = 'admin';
+        } else {
+          const adminCount = AuthModel.countAdmins();
+          if (adminCount === 0) {
+            roleSlug = 'admin';
+          } else {
+            db.exec('ROLLBACK');
+            return {
+              ok: false,
+              status: 403,
+              error: 'La configuration initiale administrateur est déjà verrouillée.',
+            };
+          }
+        }
+      }
 
-    return { userId, verificationToken };
+      const roleRow = db.prepare(`SELECT id FROM roles WHERE slug = ?`).get(roleSlug) as { id: number };
+      const initialPaymentStatus = roleSlug === 'admin' ? 'exempt' : 'unpaid';
+
+      const userRes = db
+        .prepare(`
+          INSERT INTO users (role_id, first_name, last_name, email, password_hash, password_salt, verification_token, payment_status, last_login_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+        `)
+        .run(
+          roleRow.id,
+          input.firstName,
+          input.lastName,
+          normalizedEmail,
+          hash,
+          salt,
+          verificationTokenHash,
+          initialPaymentStatus
+        );
+      const userId = Number(userRes.lastInsertRowid);
+
+      const appSettings = db.prepare(`SELECT default_quota_mb FROM application_settings WHERE id = 1`).get() as
+        | { default_quota_mb: number }
+        | undefined;
+      const quotaBytes = (appSettings?.default_quota_mb ?? 500) * 1024 * 1024;
+      db.prepare(`INSERT INTO storage_quotas (user_id, quota_bytes, used_bytes) VALUES (?, ?, 0)`).run(userId, quotaBytes);
+
+      db.exec('COMMIT');
+      return { ok: true, userId, roleSlug, verificationToken: rawVerificationToken };
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // already rolled back
+      }
+      throw err;
+    }
   },
 
   setupAcademicSpace(
@@ -251,6 +320,9 @@ export const AuthModel = {
   },
 
   createSession(userId: number, userAgent: string, ip: string): { token: string; expiresAt: string } {
+    // Prune expired sessions and enforce max concurrent sessions per user
+    db.prepare(`DELETE FROM sessions WHERE expires_at < ?`).run(new Date().toISOString());
+
     const rawToken = AuthModel.generateRawToken();
     const tokenHash = AuthModel.hashToken(rawToken);
     const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 14).toISOString();
@@ -258,6 +330,15 @@ export const AuthModel = {
       INSERT INTO sessions (user_id, token_hash, user_agent, ip_address, expires_at)
       VALUES (?, ?, ?, ?, ?)
     `).run(userId, tokenHash, userAgent.slice(0, 255), ip.slice(0, 64), expiresAt);
+
+    db.prepare(`
+      DELETE FROM sessions
+      WHERE user_id = ?
+        AND id NOT IN (
+          SELECT id FROM sessions WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
+        )
+    `).run(userId, userId, MAX_ACTIVE_SESSIONS_PER_USER);
+
     return { token: rawToken, expiresAt };
   },
 
@@ -285,12 +366,23 @@ export const AuthModel = {
     const row = db.prepare(`SELECT verification_token FROM users WHERE id = ?`).get(userId) as
       | { verification_token: string | null }
       | undefined;
-    if (!row || row.verification_token !== token) return false;
+    if (!row?.verification_token) return false;
+
+    const stored = row.verification_token;
+    // Support both SHA-256 hashed tokens (new accounts) and legacy tokens safely in constant time
+    const candidate = stored.length === 64 ? AuthModel.hashToken(token) : token;
+    const a = Buffer.from(stored, 'utf8');
+    const b = Buffer.from(candidate, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+
     db.prepare(`UPDATE users SET email_verified_at = datetime('now'), verification_token = NULL WHERE id = ?`).run(userId);
     return true;
   },
 
   createPasswordResetCode(userId: number): string {
+    // Invalidate any previously issued unused reset codes for this user
+    db.prepare(`DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL`).run(userId);
+
     const rawResetToken = AuthModel.generateRawToken().slice(0, 12).toUpperCase();
     const expiresAt = new Date(Date.now() + 1000 * 60 * 30).toISOString();
     db.prepare(`INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)`).run(
@@ -304,7 +396,7 @@ export const AuthModel = {
   resetPasswordWithCode(userId: number, code: string, newPassword: string): boolean {
     const reset = db
       .prepare(`SELECT id, expires_at, used_at FROM password_resets WHERE user_id = ? AND token_hash = ?`)
-      .get(userId, AuthModel.hashToken(code.toUpperCase())) as
+      .get(userId, AuthModel.hashToken(code.trim().toUpperCase())) as
       | { id: number; expires_at: string; used_at: string | null }
       | undefined;
 
@@ -320,6 +412,30 @@ export const AuthModel = {
     );
     db.prepare(`UPDATE password_resets SET used_at = datetime('now') WHERE id = ?`).run(reset.id);
     db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(userId);
+    return true;
+  },
+
+  changePassword(
+    userId: number,
+    currentPassword: string,
+    newPassword: string,
+    keepSessionTokenHash?: string
+  ): boolean {
+    const creds = AuthModel.findUserCredentialsById(userId);
+    if (!creds || !AuthModel.verifyPassword(currentPassword, creds.password_hash, creds.password_salt)) {
+      return false;
+    }
+    const { hash, salt } = AuthModel.hashPassword(newPassword);
+    db.prepare(`UPDATE users SET password_hash = ?, password_salt = ?, updated_at = datetime('now') WHERE id = ?`).run(
+      hash,
+      salt,
+      userId
+    );
+    if (keepSessionTokenHash) {
+      db.prepare(`DELETE FROM sessions WHERE user_id = ? AND token_hash != ?`).run(userId, keepSessionTokenHash);
+    } else {
+      db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(userId);
+    }
     return true;
   },
 

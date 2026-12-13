@@ -2,7 +2,7 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { AcademicModel } from '../models/AcademicModel.ts';
 import { createNotification, logActivity } from '../models/database.ts';
-import type { AuthedRequest } from '../middlewares/authMiddleware.ts';
+import { parsePositiveIntId, type AuthedRequest } from '../middlewares/authMiddleware.ts';
 
 const yearSchema = z.object({
   label: z.string().trim().min(2).max(80),
@@ -21,6 +21,8 @@ const semesterSchema = z.object({
   is_archived: z.boolean().optional().default(false),
 });
 
+const updateSemesterSchema = semesterSchema.omit({ academic_year_id: true }).partial();
+
 const tuSchema = z.object({
   semester_id: z.coerce.number().int().positive(),
   code: z.string().trim().min(1).max(40),
@@ -29,6 +31,8 @@ const tuSchema = z.object({
   coefficient: z.union([z.coerce.number().min(0).max(100), z.null(), z.literal('')]).optional(),
   credits: z.union([z.coerce.number().min(0).max(120), z.null(), z.literal('')]).optional(),
 });
+
+const updateTuSchema = tuSchema.omit({ semester_id: true }).partial();
 
 const subjectSchema = z.object({
   teaching_unit_id: z.coerce.number().int().positive(),
@@ -43,6 +47,8 @@ const subjectSchema = z.object({
   is_favorite: z.boolean().optional(),
   is_archived: z.boolean().optional(),
 });
+
+const updateSubjectSchema = subjectSchema.omit({ teaching_unit_id: true }).partial();
 
 export const AcademicController = {
   getDashboard(req: AuthedRequest, res: Response) {
@@ -72,7 +78,8 @@ export const AcademicController = {
   },
 
   updateYear(req: AuthedRequest, res: Response) {
-    const id = Number(req.params.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant invalide.' });
     const userId = req.user!.id;
     const existing = AcademicModel.findYear(id, userId);
     if (!existing) return res.status(404).json({ error: 'Année académique introuvable.' });
@@ -94,7 +101,8 @@ export const AcademicController = {
   },
 
   deleteYear(req: AuthedRequest, res: Response) {
-    const id = Number(req.params.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant invalide.' });
     const userId = req.user!.id;
     if (!AcademicModel.deleteYear(id, userId)) return res.status(404).json({ error: 'Année académique introuvable.' });
     logActivity({
@@ -138,19 +146,21 @@ export const AcademicController = {
   },
 
   updateSemester(req: AuthedRequest, res: Response) {
-    const id = Number(req.params.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant invalide.' });
     const userId = req.user!.id;
     const existing = AcademicModel.findSemester(id, userId);
     if (!existing) return res.status(404).json({ error: 'Semestre introuvable.' });
 
-    const parsed = semesterSchema.partial().safeParse(req.body);
+    const parsed = updateSemesterSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Données invalides.' });
 
     res.json(AcademicModel.updateSemester(id, userId, existing, parsed.data));
   },
 
   deleteSemester(req: AuthedRequest, res: Response) {
-    const id = Number(req.params.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant invalide.' });
     const userId = req.user!.id;
     if (!AcademicModel.deleteSemester(id, userId)) return res.status(404).json({ error: 'Semestre introuvable.' });
     logActivity({
@@ -194,12 +204,13 @@ export const AcademicController = {
   },
 
   updateUnit(req: AuthedRequest, res: Response) {
-    const id = Number(req.params.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant invalide.' });
     const userId = req.user!.id;
     const existing = AcademicModel.findTeachingUnit(id, userId);
     if (!existing) return res.status(404).json({ error: 'UE introuvable.' });
 
-    const parsed = tuSchema.partial().safeParse(req.body);
+    const parsed = updateTuSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Données invalides.' });
 
     const coeff = parsed.data.coefficient === undefined ? undefined : parsed.data.coefficient === '' ? null : parsed.data.coefficient;
@@ -209,7 +220,8 @@ export const AcademicController = {
   },
 
   deleteUnit(req: AuthedRequest, res: Response) {
-    const id = Number(req.params.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant invalide.' });
     const userId = req.user!.id;
     if (!AcademicModel.deleteTeachingUnit(id, userId)) return res.status(404).json({ error: 'UE introuvable.' });
     res.json({ deleted: true });
@@ -252,18 +264,21 @@ export const AcademicController = {
   },
 
   getSubject(req: AuthedRequest, res: Response) {
-    const detail = AcademicModel.getSubjectDetail(Number(req.params.id), req.user!.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant de matière invalide.' });
+    const detail = AcademicModel.getSubjectDetail(id, req.user!.id);
     if (!detail) return res.status(404).json({ error: 'Matière introuvable.' });
     res.json(detail);
   },
 
   updateSubject(req: AuthedRequest, res: Response) {
-    const id = Number(req.params.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant de matière invalide.' });
     const userId = req.user!.id;
     const existing = AcademicModel.findSubject(id, userId);
     if (!existing) return res.status(404).json({ error: 'Matière introuvable.' });
 
-    const parsed = subjectSchema.partial().safeParse(req.body);
+    const parsed = updateSubjectSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Données invalides.' });
 
     const coeff = parsed.data.coefficient === undefined ? undefined : parsed.data.coefficient === '' ? null : parsed.data.coefficient;
@@ -273,7 +288,8 @@ export const AcademicController = {
   },
 
   deleteSubject(req: AuthedRequest, res: Response) {
-    const id = Number(req.params.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant de matière invalide.' });
     const userId = req.user!.id;
     if (!AcademicModel.deleteSubject(id, userId)) return res.status(404).json({ error: 'Matière introuvable.' });
     logActivity({

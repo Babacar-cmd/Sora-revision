@@ -1,4 +1,5 @@
 import { db } from './database.ts';
+import { escapeLikePattern } from '../middlewares/authMiddleware.ts';
 
 export const AdminModel = {
   getOverview() {
@@ -74,21 +75,22 @@ export const AdminModel = {
     const params: Array<string | number> = [];
 
     if (filters.q) {
-      clauses.push(`(u.first_name LIKE ? OR u.last_name LIKE ? OR u.email LIKE ?)`);
-      const like = `%${filters.q}%`;
+      clauses.push(`(u.first_name LIKE ? ESCAPE '\\' OR u.last_name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\')`);
+      const like = `%${escapeLikePattern(filters.q)}%`;
       params.push(like, like, like);
     }
     if (filters.institution) {
-      clauses.push(`ap.institution_name LIKE ?`);
-      params.push(`%${filters.institution}%`);
+      clauses.push(`ap.institution_name LIKE ? ESCAPE '\\'`);
+      params.push(`%${escapeLikePattern(filters.institution)}%`);
     }
     if (filters.level) {
-      clauses.push(`ap.study_level LIKE ?`);
-      params.push(`%${filters.level}%`);
+      clauses.push(`ap.study_level LIKE ? ESCAPE '\\'`);
+      params.push(`%${escapeLikePattern(filters.level)}%`);
     }
     if (filters.specialty) {
-      clauses.push(`(ap.specialty LIKE ? OR ap.field_of_study LIKE ?)`);
-      params.push(`%${filters.specialty}%`, `%${filters.specialty}%`);
+      clauses.push(`(ap.specialty LIKE ? ESCAPE '\\' OR ap.field_of_study LIKE ? ESCAPE '\\')`);
+      const like = `%${escapeLikePattern(filters.specialty)}%`;
+      params.push(like, like);
     }
 
     const users = db
@@ -133,6 +135,17 @@ export const AdminModel = {
     db.prepare(`UPDATE users SET role_id = ?, updated_at = datetime('now') WHERE id = ?`).run(roleRow.id, targetId);
     if (roleSlug === 'admin') {
       db.prepare(`UPDATE users SET payment_status = 'exempt', updated_at = datetime('now') WHERE id = ?`).run(targetId);
+    } else {
+      // Demoting an admin revokes active privileged sessions and reconciles payment status
+      db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(targetId);
+      const hasApproved = db
+        .prepare(`SELECT id FROM payments WHERE user_id = ? AND status = 'approved' LIMIT 1`)
+        .get(targetId);
+      const nextPaymentStatus = hasApproved ? 'paid' : 'unpaid';
+      db.prepare(`UPDATE users SET payment_status = ?, updated_at = datetime('now') WHERE id = ?`).run(
+        nextPaymentStatus,
+        targetId
+      );
     }
     return true;
   },
@@ -162,8 +175,11 @@ export const AdminModel = {
     const docs = db.prepare(`SELECT storage_filename FROM documents WHERE user_id = ?`).all(targetId) as Array<{
       storage_filename: string;
     }>;
+    const vids = db
+      .prepare(`SELECT storage_filename FROM videos WHERE user_id = ? AND source_type = 'upload' AND storage_filename != ''`)
+      .all(targetId) as Array<{ storage_filename: string }>;
     db.prepare(`DELETE FROM users WHERE id = ?`).run(targetId);
-    return docs.map((d) => d.storage_filename);
+    return [...docs.map((d) => d.storage_filename), ...vids.map((v) => v.storage_filename)];
   },
 
   getAcademicSupervision() {

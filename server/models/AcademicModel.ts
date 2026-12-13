@@ -1,4 +1,5 @@
 import { db } from './database.ts';
+import { escapeLikePattern } from '../middlewares/authMiddleware.ts';
 
 type DbRow = Record<string, string | number | null>;
 
@@ -321,11 +322,11 @@ export const AcademicModel = {
       .prepare(`
         SELECT id, action, entity_type, details, created_at
         FROM activity_logs
-        WHERE user_id = ? AND ((entity_type = 'subject' AND entity_id = ?) OR details LIKE ?)
+        WHERE user_id = ? AND ((entity_type = 'subject' AND entity_id = ?) OR details LIKE ? ESCAPE '\\')
         ORDER BY created_at DESC
         LIMIT 8
       `)
-      .all(userId, id, `%${String(subject.name)}%`);
+      .all(userId, id, `%${escapeLikePattern(String(subject.name))}%`);
 
     return { subject, stats, recentActivity };
   },

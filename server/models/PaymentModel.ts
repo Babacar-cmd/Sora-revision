@@ -1,11 +1,13 @@
 import { db, DEFAULT_PAYMENT_AMOUNT_FCFA, DEFAULT_PAYMENT_PHONE } from './database.ts';
+import { escapeLikePattern } from '../middlewares/authMiddleware.ts';
 
 export type PaymentProvider = 'wave' | 'orange_money';
 export type PaymentRecordStatus = 'pending' | 'approved' | 'rejected';
 
 export interface PaymentConfig {
   amountFcfa: number;
-  recipientPhone: string;
+  merchantName: string;
+  recipientPhone?: string;
   providers: Array<{ id: PaymentProvider; label: string }>;
 }
 
@@ -31,13 +33,14 @@ export interface PaymentRecord {
 }
 
 export const PaymentModel = {
-  getConfig(): PaymentConfig {
+  getConfig(): PaymentConfig & { recipientPhone: string } {
     const row = db
       .prepare(`SELECT subscription_amount_fcfa, payment_phone_number FROM application_settings WHERE id = 1`)
       .get() as { subscription_amount_fcfa?: number; payment_phone_number?: string } | undefined;
 
     return {
       amountFcfa: Number(row?.subscription_amount_fcfa) > 0 ? Number(row?.subscription_amount_fcfa) : DEFAULT_PAYMENT_AMOUNT_FCFA,
+      merchantName: 'SORA · Compte Marchand',
       recipientPhone: (row?.payment_phone_number || '').trim() || DEFAULT_PAYMENT_PHONE,
       providers: [
         { id: 'wave', label: 'Wave' },
@@ -46,16 +49,28 @@ export const PaymentModel = {
     };
   },
 
-  listByUser(userId: number): PaymentRecord[] {
+  getPublicConfig(): PaymentConfig {
+    const cfg = PaymentModel.getConfig();
+    return {
+      amountFcfa: cfg.amountFcfa,
+      merchantName: cfg.merchantName,
+      providers: cfg.providers,
+    };
+  },
+
+  listByUser(userId: number): Array<Omit<PaymentRecord, 'recipient_phone'>> {
     return db
       .prepare(`
-        SELECT p.*, u.first_name AS user_first_name, u.last_name AS user_last_name, u.email AS user_email
+        SELECT p.id, p.user_id, p.provider, p.amount_fcfa, p.sender_phone, p.payer_name,
+               p.transaction_ref, p.status, p.admin_note, p.reviewed_by, p.reviewed_at,
+               p.created_at, p.updated_at,
+               u.first_name AS user_first_name, u.last_name AS user_last_name, u.email AS user_email
         FROM payments p
         JOIN users u ON u.id = p.user_id
         WHERE p.user_id = ?
         ORDER BY p.created_at DESC, p.id DESC
       `)
-      .all(userId) as unknown as PaymentRecord[];
+      .all(userId) as unknown as Array<Omit<PaymentRecord, 'recipient_phone'>>;
   },
 
   findDuplicateActiveReference(transactionRef: string, excludeUserId?: number): boolean {
@@ -143,9 +158,9 @@ export const PaymentModel = {
       params.push(filters.provider);
     }
     if (filters.q) {
-      const like = `%${filters.q}%`;
+      const like = `%${escapeLikePattern(filters.q)}%`;
       clauses.push(
-        `(u.first_name LIKE ? OR u.last_name LIKE ? OR u.email LIKE ? OR p.sender_phone LIKE ? OR p.transaction_ref LIKE ? OR p.payer_name LIKE ?)`
+        `(u.first_name LIKE ? ESCAPE '\\' OR u.last_name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\' OR p.sender_phone LIKE ? ESCAPE '\\' OR p.transaction_ref LIKE ? ESCAPE '\\' OR p.payer_name LIKE ? ESCAPE '\\')`
       );
       params.push(like, like, like, like, like, like);
     }

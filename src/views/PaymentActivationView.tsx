@@ -1,23 +1,30 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
   ArrowRight,
   ArrowUpRight,
+  BadgeCheck,
   Check,
-  CheckCircle2,
   Clock,
-  Copy,
   ExternalLink,
+  EyeOff,
+  FolderKanban,
+  HardDrive,
+  KeyRound,
   Lock,
+  LockKeyhole,
   LogOut,
   Moon,
+  NotebookPen,
   Phone,
   RefreshCw,
   ShieldCheck,
   Smartphone,
   Sun,
+  Unlock,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiRequest, ApiError } from '../models/apiClient';
@@ -100,9 +107,21 @@ function triggerNativeLink(url: string) {
 }
 
 const INCLUDED_BENEFITS = [
-  'Parcours universitaire complet (Années, Semestres, UE, Matières)',
-  'Éditeur de notes enrichies accessible même hors connexion',
-  'Stockage privé de PDF, supports de cours, vidéos et liens',
+  {
+    icon: FolderKanban,
+    title: 'Parcours académique illimité',
+    desc: 'Années, semestres, UE et matières organisés avec clarté.',
+  },
+  {
+    icon: NotebookPen,
+    title: 'Notes enrichies hors connexion',
+    desc: 'Rédaction fluide, sauvegarde automatique et synchronisation.',
+  },
+  {
+    icon: HardDrive,
+    title: 'Médiathèque universitaire privée',
+    desc: 'PDF, supports de cours, vidéos et liens centralisés en sécurité.',
+  },
 ];
 
 export function PaymentActivationPage() {
@@ -120,8 +139,9 @@ export function PaymentActivationPage() {
   const [transactionRef, setTransactionRef] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [showResubmitForm, setShowResubmitForm] = useState(false);
-  const [copiedPhone, setCopiedPhone] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
+  const [priceRevealed, setPriceRevealed] = useState(false);
+  const [soraImgFailed, setSoraImgFailed] = useState(false);
 
   const platform = getDevicePlatform();
   const isDark =
@@ -152,7 +172,7 @@ export function PaymentActivationPage() {
   }, [data?.user, navigate, profile, updateUserLocal]);
 
   const amountFcfa = data?.config?.amountFcfa ?? 15000;
-  const recipientPhone = data?.config?.recipientPhone ?? '+221 78 454 47 15';
+  const merchantName = data?.config?.merchantName ?? 'SORA · Compte Marchand';
   const payments = data?.payments ?? [];
   const latestPayment = payments[0] ?? null;
   const currentStatus = data?.user?.paymentStatus ?? user?.paymentStatus ?? 'unpaid';
@@ -161,18 +181,7 @@ export function PaymentActivationPage() {
   const isPhoneValid = cleanLocalDigits.length >= 8;
   const fullSenderPhone = `+221 ${phoneDigits.trim()}`;
 
-  const handleCopyPhone = async (silent = false) => {
-    try {
-      await navigator.clipboard.writeText(recipientPhone);
-      setCopiedPhone(true);
-      if (!silent) toast.success(`Numéro ${recipientPhone} copié.`);
-      setTimeout(() => setCopiedPhone(false), 2200);
-    } catch {
-      if (!silent) toast.info(`Destinataire : ${recipientPhone}`);
-    }
-  };
-
-  const handleLaunchProvider = async (target: PaymentProvider) => {
+  const handleLaunchProvider = (target: PaymentProvider) => {
     if (!isPhoneValid) {
       setPhoneError('Renseigne d’abord ton numéro de téléphone (ex. 77 123 45 67) avant de lancer l’application.');
       phoneInputRef.current?.focus();
@@ -182,19 +191,17 @@ export function PaymentActivationPage() {
     setPhoneError('');
     setProvider(target);
     setLaunchedProvider(target);
-
-    // Automatically copy recipient number so user can paste immediately in Wave / Orange Money
-    await handleCopyPhone(true);
+    setPriceRevealed(true);
 
     const providerLabel = target === 'wave' ? 'Wave' : 'Orange Money';
     const launchUrl = getAppLaunchUrl(target, platform);
 
     if (platform === 'android' || platform === 'ios') {
-      toast.success(`Numéro ${recipientPhone} copié · Ouverture de ${providerLabel}...`);
+      toast.success(`Ouverture de ${providerLabel} — Paiement sécurisé vers ${merchantName}...`);
       triggerNativeLink(launchUrl);
     } else {
       toast.success(
-        `Numéro ${recipientPhone} copié ! Ouvre ${providerLabel} sur ton téléphone pour envoyer ${amountFcfa.toLocaleString('fr-FR')} FCFA.`
+        `Ouvre ${providerLabel} sur ton téléphone pour régler ${amountFcfa.toLocaleString('fr-FR')} FCFA vers ${merchantName}.`
       );
     }
 
@@ -306,62 +313,240 @@ export function PaymentActivationPage() {
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-3.5 py-6 sm:px-6 sm:py-10">
         <div className="overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-sm dark:border-slate-800 dark:bg-[#0D1526]">
           <div className="grid lg:grid-cols-12">
-            {/* LEFT PANE: Refined Midnight Navy Order & Recipient Summary */}
-            <aside className="flex flex-col justify-between bg-[#0B162C] p-5 text-white sm:p-7 lg:col-span-5 lg:p-8">
-              <div>
-                <div className="flex items-center justify-between gap-2 text-xs text-blue-300/90">
-                  <span className="font-medium">Activation SORA</span>
-                  <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-300">
-                    <Lock className="h-3 w-3 text-blue-400" />
+            {/* LEFT PANE: Luxury Executive SORA Pass, Sora Portrait & Interactive Price Vault */}
+            <aside className="relative flex flex-col justify-between overflow-hidden bg-[#060E20] p-6 text-white sm:p-8 lg:col-span-5 lg:p-8">
+              {/* Architectural ambient lighting & hairline top edge */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-[radial-gradient(115%_75%_at_100%_0%,rgba(37,99,235,0.28)_0%,rgba(14,165,233,0.09)_38%,transparent_72%),radial-gradient(90%_65%_at_0%_100%,rgba(245,158,11,0.13)_0%,transparent_65%)]"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 opacity-[0.07] bg-[linear-gradient(to_right,rgba(255,255,255,0.6)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.6)_1px,transparent_1px)] bg-[size:36px_36px] [mask-image:radial-gradient(ellipse_85%_75%_at_50%_20%,#000_10%,transparent_80%)]"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-sky-400/55 to-transparent"
+              />
+
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                className="relative z-10"
+              >
+                {/* Top Editorial Meta Row */}
+                <div className="flex items-center justify-between gap-3 text-xs">
+                  <span className="font-medium tracking-wide text-sky-300/95">Pass Intégral SORA</span>
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-slate-300/90">
+                    <Lock className="h-3 w-3 text-sky-400" />
                     Paiement sécurisé
                   </span>
                 </div>
 
-                <h1 className="mt-3 font-display text-2xl font-bold tracking-tight text-white sm:text-[1.65rem]">
-                  Accès complet à votre espace universitaire
-                </h1>
+                {/* Sora Ambassador Studio Portrait & Striking Payment Invitation */}
+                <div className="relative mt-4 overflow-hidden rounded-2xl border border-white/12 bg-gradient-to-br from-[#0F244D]/90 via-[#0A1836]/95 to-[#060E20] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-amber-400/15 blur-2xl"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -bottom-10 -left-8 h-32 w-32 rounded-full bg-blue-500/20 blur-2xl"
+                  />
 
-                <div className="mt-5 flex items-baseline gap-2 border-y border-white/10 py-4">
-                  <span className="font-mono text-3xl font-bold tracking-tight tabular-nums text-white sm:text-4xl">
-                    {amountFcfa.toLocaleString('fr-FR')}
-                  </span>
-                  <span className="font-mono text-sm font-semibold text-blue-300">FCFA</span>
-                  <span className="ml-auto text-xs text-slate-400">Versement unique</span>
-                </div>
+                  <div className="relative flex flex-col items-center gap-3.5 text-center min-[420px]:flex-row min-[420px]:items-center min-[420px]:text-left sm:gap-4">
+                    {/* Luminous Circular Studio Portrait Pedestal */}
+                    <div className="relative h-22 w-22 shrink-0 sm:h-24 sm:w-24">
+                      <div
+                        aria-hidden="true"
+                        className="absolute -inset-1 rounded-full bg-gradient-to-tr from-blue-500/60 via-sky-300/50 to-amber-300/70 opacity-80 blur-[2px]"
+                      />
+                      <div className="relative flex h-full w-full items-end justify-center overflow-hidden rounded-full border border-white/25 bg-[radial-gradient(circle_at_35%_22%,#2563EB_0%,#0F274F_58%,#060E20_100%)] shadow-lg">
+                        {!soraImgFailed ? (
+                          <motion.img
+                            src="/assets/sora_profile_cutout.png"
+                            alt="Sora, ambassadrice de la plateforme universitaire SORA"
+                            referrerPolicy="no-referrer"
+                            onError={() => setSoraImgFailed(true)}
+                            animate={{ y: [0, -2.5, 0] }}
+                            transition={{ duration: 4.8, repeat: Infinity, ease: 'easeInOut' }}
+                            className="h-[108%] w-[108%] max-w-none translate-y-1 object-contain object-bottom drop-shadow-[0_10px_14px_rgba(6,14,32,0.55)]"
+                          />
+                        ) : (
+                          <span className="m-auto font-display text-sm font-bold text-white">SORA</span>
+                        )}
+                      </div>
+                    </div>
 
-                {/* Official Destination Box */}
-                <div className="mt-5 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
-                  <p className="text-[11px] font-medium text-slate-400">
-                    Numéro officiel de versement (Wave & Orange Money)
-                  </p>
-                  <div className="mt-1.5 flex items-center justify-between gap-2">
-                    <p className="font-mono text-lg font-bold tracking-tight tabular-nums text-white sm:text-xl">
-                      {recipientPhone}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyPhone(false)}
-                      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-white/10 px-2.5 text-xs font-medium text-white transition-colors hover:bg-white/20 cursor-pointer"
-                    >
-                      {copiedPhone ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                      <span>{copiedPhone ? 'Copié' : 'Copier'}</span>
-                    </button>
+                    {/* Striking Editorial Copy */}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-semibold tracking-wide text-amber-300/95">
+                        Sora · Votre alliée académique
+                      </p>
+                      <h1 className="mt-1 font-display text-[17px] font-bold leading-[1.22] tracking-tight text-balance text-white sm:text-[18px]">
+                        « Investis aujourd’hui dans ton excellence universitaire. »
+                      </h1>
+                      <p className="mt-1.5 text-xs leading-relaxed text-slate-300/90">
+                        Active ton espace maintenant et transforme chaque semestre en réussite durable.
+                      </p>
+                    </div>
                   </div>
                 </div>
 
-                {/* Concise Included Features */}
-                <ul className="mt-6 space-y-2.5 text-xs leading-relaxed text-slate-300">
-                  {INCLUDED_BENEFITS.map((item) => (
-                    <li key={item} className="flex items-start gap-2.5">
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-blue-400" />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+                {/* Splendid Interactive Price Vault (Temporarily Masked until Unlocked) */}
+                <div className="mt-4">
+                  <AnimatePresence mode="wait" initial={false}>
+                    {!priceRevealed ? (
+                      <motion.button
+                        key="locked-vault"
+                        type="button"
+                        onClick={() => setPriceRevealed(true)}
+                        aria-expanded={false}
+                        initial={{ opacity: 0, scale: 0.98 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 1.03, filter: 'blur(6px)' }}
+                        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                        className="group relative block w-full overflow-hidden rounded-2xl border border-amber-300/30 bg-gradient-to-br from-[#0E1E3F]/95 via-[#09152E]/95 to-[#060E20] px-4 py-4 text-left shadow-[0_14px_34px_-16px_rgba(2,6,23,0.9),inset_0_1px_0_rgba(255,255,255,0.12)] transition-colors hover:border-amber-300/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/70 sm:px-5 cursor-pointer"
+                      >
+                        {/* Blurred Ghosted Price Silhouette Behind Frosted Glass */}
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 opacity-25 blur-[9px] select-none"
+                        >
+                          <span className="font-mono text-4xl font-bold tracking-tight tabular-nums text-white">
+                            {amountFcfa.toLocaleString('fr-FR')}
+                          </span>
+                          <span className="font-mono text-sm font-semibold text-sky-300">FCFA</span>
+                        </div>
 
-              <div className="mt-7 flex items-center gap-2 border-t border-white/10 pt-4 text-[11px] text-slate-400">
-                <ShieldCheck className="h-4 w-4 shrink-0 text-blue-400" />
+                        {/* Frosted Glass Backdrop Veil */}
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 bg-[#060E20]/50 backdrop-blur-[5px] transition-colors group-hover:bg-[#060E20]/38"
+                        />
+
+                        {/* Sweeping Metallic Light Reflection Across the Vault Glass */}
+                        <motion.div
+                          aria-hidden="true"
+                          animate={{ x: ['-130%', '220%'] }}
+                          transition={{ duration: 3.4, repeat: Infinity, repeatDelay: 2.2, ease: 'easeInOut' }}
+                          className="pointer-events-none absolute inset-y-0 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-amber-200/18 to-transparent"
+                        />
+
+                        {/* Interactive Frosted Seal Content (Normal Flow — Zero Clipping on Any Screen) */}
+                        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex min-w-0 flex-1 items-center gap-3">
+                            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-300/25 via-amber-400/15 to-sky-400/20 text-amber-200 ring-1 ring-amber-300/40 transition-transform duration-200 group-hover:scale-105">
+                              <LockKeyhole className="h-5 w-5" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="font-display text-sm font-bold tracking-tight text-white">
+                                Tarif d’activation masqué
+                              </p>
+                              <p className="mt-0.5 text-[11px] leading-snug text-slate-300/90">
+                                Clique pour déverrouiller ton accès unique
+                              </p>
+                            </div>
+                          </div>
+
+                          <span className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-300 to-amber-400 px-3.5 text-xs font-bold text-[#060E20] shadow-sm transition-transform duration-200 group-hover:translate-x-0.5 whitespace-nowrap">
+                            <KeyRound className="h-3.5 w-3.5" />
+                            Déverrouiller
+                          </span>
+                        </div>
+                      </motion.button>
+                    ) : (
+                      <motion.div
+                        key="unlocked-price"
+                        initial={{ opacity: 0, scale: 0.96, filter: 'blur(8px)' }}
+                        animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+                        exit={{ opacity: 0, scale: 0.98 }}
+                        transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
+                        className="relative overflow-hidden rounded-2xl border border-sky-400/30 bg-gradient-to-b from-white/[0.09] to-white/[0.03] px-5 py-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-sm"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-300/95">
+                              <Unlock className="h-3 w-3" />
+                              <span>Tarif déverrouillé</span>
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                              <span className="font-mono text-4xl font-bold tracking-tight tabular-nums text-white sm:text-[2.5rem]">
+                                {amountFcfa.toLocaleString('fr-FR')}
+                              </span>
+                              <span className="font-mono text-sm font-semibold tracking-wider text-sky-300">
+                                FCFA
+                              </span>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setPriceRevealed(false)}
+                            aria-label="Masquer le montant"
+                            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 text-[11px] font-medium text-slate-300 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+                          >
+                            <EyeOff className="h-3.5 w-3.5" />
+                            <span>Masquer</span>
+                          </button>
+                        </div>
+
+                        <p className="mt-1.5 text-xs text-slate-300/85">
+                          Versement unique · Accès illimité à toutes les fonctionnalités
+                        </p>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+
+                {/* Executive Verified Merchant Card */}
+                <div className="mt-4 rounded-2xl border border-white/12 bg-white/[0.04] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500/30 to-sky-400/20 text-sky-300 ring-1 ring-sky-400/30">
+                        <BadgeCheck className="h-5 w-5" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-medium text-sky-300/80">Bénéficiaire vérifié</p>
+                        <p className="truncate font-display text-sm font-bold tracking-tight text-white sm:text-[15px]">
+                          {merchantName}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center -space-x-1.5" aria-label="Wave et Orange Money acceptés">
+                      <WaveMark className="h-7 w-7 rounded-lg ring-2 ring-[#060E20]" />
+                      <OrangeMoneyMark className="h-7 w-7 rounded-lg ring-2 ring-[#060E20]" />
+                    </div>
+                  </div>
+                  <p className="mt-2.5 border-t border-white/[0.07] pt-2.5 text-[11px] text-slate-400">
+                    Encaissement officiel · Wave & Orange Money · Sénégal
+                  </p>
+                </div>
+
+                {/* Structured Editorial Benefits */}
+                <ul className="mt-5 divide-y divide-white/[0.07]">
+                  {INCLUDED_BENEFITS.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <li key={item.title} className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
+                        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-sky-300">
+                          <Icon className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold tracking-tight text-white">{item.title}</p>
+                          <p className="mt-0.5 text-xs leading-relaxed text-slate-400">{item.desc}</p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </motion.div>
+
+              {/* Quiet Verified Assurance Footer */}
+              <div className="relative z-10 mt-6 flex items-center gap-2.5 border-t border-white/10 pt-4 text-[11px] leading-relaxed text-slate-400">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-sky-400" />
                 <span>Validation rapide par l’administration SORA dès réception de votre référence.</span>
               </div>
             </aside>
@@ -480,7 +665,7 @@ export function PaymentActivationPage() {
                         </p>
                         <p className="mt-0.5">
                           {latestPayment.admin_note ||
-                            'Vérifie le montant (15 000 FCFA), le destinataire (+221 78 454 47 15) et ta référence.'}
+                            'Vérifie le montant (15 000 FCFA) et la référence de ta transaction avant de soumettre à nouveau.'}
                         </p>
                       </div>
                     </div>
@@ -598,15 +783,12 @@ export function PaymentActivationPage() {
                                 {launchedProvider === 'wave' ? 'Transfert Wave prêt' : 'Transfert Orange Money prêt'}
                               </p>
                               <p className="mt-0.5 leading-relaxed">
-                                Envoie{' '}
+                                Règlement de{' '}
                                 <strong className="font-mono tabular-nums text-[#0B162C] dark:text-white">
                                   {amountFcfa.toLocaleString('fr-FR')} FCFA
                                 </strong>{' '}
-                                au{' '}
-                                <strong className="font-mono tabular-nums text-[#0B162C] dark:text-white">
-                                  {recipientPhone}
-                                </strong>{' '}
-                                (déjà copié).
+                                vers{' '}
+                                <strong className="text-[#0B162C] dark:text-white">{merchantName}</strong>.
                               </p>
                             </div>
                           </div>
@@ -670,7 +852,9 @@ export function PaymentActivationPage() {
                     >
                       {submitting
                         ? 'Enregistrement en cours...'
-                        : `Valider mon versement · ${amountFcfa.toLocaleString('fr-FR')} FCFA`}
+                        : priceRevealed
+                          ? `Valider mon versement · ${amountFcfa.toLocaleString('fr-FR')} FCFA`
+                          : 'Valider mon versement'}
                       <ArrowRight className="h-4 w-4" />
                     </Button>
                   </div>

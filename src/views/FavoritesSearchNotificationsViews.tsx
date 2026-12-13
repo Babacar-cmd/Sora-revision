@@ -11,6 +11,7 @@ import {
   Laptop,
   Layers,
   Link2,
+  Lock,
   LogOut,
   NotebookPen,
   Palette,
@@ -24,7 +25,7 @@ import {
 import { toast } from 'sonner';
 import { apiRequest, ApiError } from '../models/apiClient';
 import { useAuth } from '../controllers/AuthController';
-import { formatBytes, formatDateTime, formatShortDate } from '../lib/utils';
+import { formatBytes, formatDateTime, formatShortDate, toSafeExternalUrl } from '../lib/utils';
 import type { AcademicProfile, AuthUser, NotificationItem, Subject } from '../models/sora';
 import { Button, EmptyState, FieldLabel, Input, PWAInstallButton, Select, SkeletonRows, Textarea } from './components/ui/primitives';
 
@@ -328,23 +329,27 @@ export function GlobalSearchPage() {
                 <Link2 className="h-4 w-4 text-accent" /> Liens ({data!.links.length})
               </h2>
               <div className="space-y-2">
-                {data!.links.map((l) => (
-                  <a
-                    key={l.id}
-                    href={l.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-3.5 hover:border-blue-400 dark:border-slate-800 dark:bg-[#0D1526]"
-                  >
-                    <div>
-                      <p className="font-display text-sm font-semibold text-slate-900 dark:text-white">{l.title}</p>
-                      <p className="text-xs text-slate-500">
-                        {l.subject_name} · {l.domain}
-                      </p>
-                    </div>
-                    <ExternalLink className="h-4 w-4 text-slate-400" />
-                  </a>
-                ))}
+                {data!.links.map((l) => {
+                  const safeHref = toSafeExternalUrl(l.url);
+                  if (!safeHref) return null;
+                  return (
+                    <a
+                      key={l.id}
+                      href={safeHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-3.5 hover:border-blue-400 dark:border-slate-800 dark:bg-[#0D1526]"
+                    >
+                      <div>
+                        <p className="font-display text-sm font-semibold text-slate-900 dark:text-white">{l.title}</p>
+                        <p className="text-xs text-slate-500">
+                          {l.subject_name} · {l.domain}
+                        </p>
+                      </div>
+                      <ExternalLink className="h-4 w-4 text-slate-400" />
+                    </a>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -441,7 +446,7 @@ export function NotificationsPage() {
       await apiRequest('/api/notifications/push-subscription', {
         method: 'POST',
         body: JSON.stringify({
-          endpoint: `web-notification://${window.location.origin}/user-${user?.id}`,
+          endpoint: `${window.location.origin}/push/user-${user?.id}`,
           enabled: true,
         }),
       });
@@ -566,6 +571,8 @@ export function StudentSettingsPage() {
   const { user, profile, themeMode, themeAccent, applyTheme, updateUserLocal, triggerSyncNow, pendingSyncCount, logout } =
     useAuth();
   const [saving, setSaving] = useState(false);
+  const [pwdSaving, setPwdSaving] = useState(false);
+  const [pwdForm, setPwdForm] = useState({ current_password: '', new_password: '', confirm_password: '' });
 
   const [form, setForm] = useState({
     first_name: user?.firstName || '',
@@ -621,6 +628,35 @@ export function StudentSettingsPage() {
     await apiRequest(`/api/auth/sessions/${id}`, { method: 'DELETE' });
     refetchSessions();
     toast.success('Session révoquée.');
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pwdForm.new_password.length < 8) {
+      toast.error('Le nouveau mot de passe doit contenir au moins 8 caractères.');
+      return;
+    }
+    if (pwdForm.new_password !== pwdForm.confirm_password) {
+      toast.error('Les nouveaux mots de passe ne correspondent pas.');
+      return;
+    }
+    setPwdSaving(true);
+    try {
+      await apiRequest('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          current_password: pwdForm.current_password,
+          new_password: pwdForm.new_password,
+        }),
+      });
+      setPwdForm({ current_password: '', new_password: '', confirm_password: '' });
+      refetchSessions();
+      toast.success('Mot de passe mis à jour. Vos autres sessions ont été déconnectées.');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Impossible de modifier le mot de passe.');
+    } finally {
+      setPwdSaving(false);
+    }
   };
 
   return (
@@ -750,6 +786,55 @@ export function StudentSettingsPage() {
               </Button>
             </div>
           </div>
+
+          <form
+            onSubmit={handleChangePassword}
+            className="space-y-3.5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-[#0D1526]"
+          >
+            <div className="flex items-center gap-2">
+              <Lock className="h-4 w-4 text-accent" />
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+                Mot de passe & Sécurité
+              </h2>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Le changement de mot de passe déconnecte automatiquement toutes vos autres sessions actives.
+            </p>
+            <div>
+              <FieldLabel>Mot de passe actuel</FieldLabel>
+              <Input
+                type="password"
+                required
+                value={pwdForm.current_password}
+                onChange={(e) => setPwdForm({ ...pwdForm, current_password: e.target.value })}
+              />
+            </div>
+            <div>
+              <FieldLabel>Nouveau mot de passe (8 caractères min.)</FieldLabel>
+              <Input
+                type="password"
+                required
+                minLength={8}
+                value={pwdForm.new_password}
+                onChange={(e) => setPwdForm({ ...pwdForm, new_password: e.target.value })}
+              />
+            </div>
+            <div>
+              <FieldLabel>Confirmer le nouveau mot de passe</FieldLabel>
+              <Input
+                type="password"
+                required
+                minLength={8}
+                value={pwdForm.confirm_password}
+                onChange={(e) => setPwdForm({ ...pwdForm, confirm_password: e.target.value })}
+              />
+            </div>
+            <div className="flex justify-end pt-1">
+              <Button type="submit" variant="primary" size="sm" disabled={pwdSaving}>
+                {pwdSaving ? 'Mise à jour...' : 'Changer le mot de passe'}
+              </Button>
+            </div>
+          </form>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-[#0D1526]">
             <div className="flex items-center gap-2">

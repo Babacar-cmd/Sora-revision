@@ -394,10 +394,9 @@ export function RegisterPage() {
 
         {!asAdmin && (
           <p className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-300">
-            L’activation complète des fonctionnalités de SORA nécessite un versement de{' '}
+            L’activation complète des fonctionnalités de SORA nécessite un règlement unique de{' '}
             <strong className="font-mono tabular-nums text-[#0B162C] dark:text-white">15 000 FCFA</strong> via{' '}
-            <strong>Wave</strong> ou <strong>Orange Money</strong> au{' '}
-            <strong className="font-mono tabular-nums text-[#0B162C] dark:text-white">+221 78 454 47 15</strong>.
+            <strong>Wave</strong> ou <strong>Orange Money</strong> sur le compte marchand officiel SORA.
           </p>
         )}
 
@@ -583,22 +582,17 @@ export function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
-  const [previewCode, setPreviewCode] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     try {
-      const data = await apiRequest<{ message: string; previewResetCode?: string }>('/api/auth/forgot-password', {
+      const data = await apiRequest<{ message: string }>('/api/auth/forgot-password', {
         method: 'POST',
         body: JSON.stringify({ email }),
       });
       toast.success(data.message);
-      if (data.previewResetCode) {
-        setPreviewCode(data.previewResetCode);
-        setCode(data.previewResetCode);
-      }
       setStep('reset');
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Erreur lors de la demande.');
@@ -629,8 +623,8 @@ export function ForgotPasswordPage() {
       title="Réinitialiser le mot de passe"
       subtitle={
         step === 'request'
-          ? 'Saisis ton adresse e-mail pour recevoir un code de réinitialisation temporaire.'
-          : 'Saisis le code reçu et choisis un nouveau mot de passe sécurisé.'
+          ? 'Saisis ton adresse e-mail pour initier une demande sécurisée de réinitialisation.'
+          : 'Saisis le code de vérification transmis et choisis un nouveau mot de passe.'
       }
     >
       {step === 'request' ? (
@@ -648,7 +642,7 @@ export function ForgotPasswordPage() {
           </div>
           <Button type="submit" variant="primary" size="lg" className="w-full" disabled={loading}>
             <KeyRound className="h-4 w-4" />
-            {loading ? 'Génération...' : 'Générer le code de réinitialisation'}
+            {loading ? 'Envoi en cours...' : 'Demander un code de réinitialisation'}
           </Button>
           <p className="text-center text-xs text-slate-500">
             <Link to="/login" className="text-accent hover:underline">
@@ -658,11 +652,9 @@ export function ForgotPasswordPage() {
         </form>
       ) : (
         <form onSubmit={handleReset} className="space-y-4">
-          {previewCode && (
-            <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-200">
-              Code temporaire généré : <strong className="font-mono">{previewCode}</strong>
-            </div>
-          )}
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-300">
+            Par mesure de sécurité, le code temporaire n’est jamais affiché dans le navigateur. Si un compte correspond à cette adresse, saisissez le code reçu (valide 30 minutes).
+          </div>
           <div>
             <FieldLabel htmlFor="fp-code">Code de vérification</FieldLabel>
             <Input id="fp-code" required value={code} onChange={(e) => setCode(e.target.value)} className="font-mono" />
@@ -681,6 +673,15 @@ export function ForgotPasswordPage() {
           <Button type="submit" variant="primary" size="lg" className="w-full" disabled={loading}>
             {loading ? 'Enregistrement...' : 'Mettre à jour le mot de passe'}
           </Button>
+          <p className="text-center text-xs text-slate-500">
+            <button
+              type="button"
+              onClick={() => setStep('request')}
+              className="text-accent hover:underline cursor-pointer"
+            >
+              Modifier l’adresse e-mail
+            </button>
+          </p>
         </form>
       )}
     </AuthShell>

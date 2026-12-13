@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Download,
@@ -16,7 +16,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiRequest, ApiError, getAuthenticatedFileUrl } from '../../../models/apiClient';
+import { apiRequest, ApiError, downloadAuthenticatedFile, requestScopedMediaUrl } from '../../../models/apiClient';
 import { formatBytes, formatShortDate } from '../../../lib/utils';
 import type { DocumentItem, FolderItem } from '../../../models/sora';
 import { Button, ConfirmDialog, EmptyState, FieldLabel, Input, Modal, Select, Textarea } from '../ui/primitives';
@@ -44,7 +44,31 @@ export function DocumentsWorkspace({ subjectId }: { subjectId: number }) {
   const [uploading, setUploading] = useState(false);
   const [editDoc, setEditDoc] = useState<DocumentItem | null>(null);
   const [previewDoc, setPreviewDoc] = useState<DocumentItem | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ type: 'doc' | 'folder'; id: number; name: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!previewDoc) {
+      setPreviewUrl(null);
+      return;
+    }
+    setPreviewUrl(null);
+    requestScopedMediaUrl('document', previewDoc.id, { inline: true })
+      .then((url) => {
+        if (active) setPreviewUrl(url);
+      })
+      .catch((err) => {
+        if (active) {
+          toast.error(err instanceof ApiError ? err.message : 'Aperçu temporairement indisponible.');
+          setPreviewDoc(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [previewDoc]);
 
   const { data, isLoading } = useQuery({
     queryKey: ['subject-documents', subjectId],
@@ -172,6 +196,17 @@ export function DocumentsWorkspace({ subjectId }: { subjectId: number }) {
 
   const canPreview = (ext: string) => ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'txt'].includes(ext.toLowerCase());
 
+  const handleDownload = async (doc: DocumentItem) => {
+    setDownloadingId(doc.id);
+    try {
+      await downloadAuthenticatedFile(`/api/documents/${doc.id}/download`, doc.display_name);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Téléchargement impossible.');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Toolbar */}
@@ -265,7 +300,6 @@ export function DocumentsWorkspace({ subjectId }: { subjectId: number }) {
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
           {filteredDocs.map((doc) => {
             const Icon = getFileIcon(doc.extension);
-            const downloadHref = getAuthenticatedFileUrl(`/api/documents/${doc.id}/download`);
             return (
               <div
                 key={doc.id}
@@ -308,14 +342,15 @@ export function DocumentsWorkspace({ subjectId }: { subjectId: number }) {
                         Aperçu
                       </Button>
                     )}
-                    <a
-                      href={downloadHref}
-                      download={doc.display_name}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                    <button
+                      type="button"
+                      disabled={downloadingId === doc.id}
+                      onClick={() => void handleDownload(doc)}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      Télécharger
-                    </a>
+                      {downloadingId === doc.id ? 'Préparation...' : 'Télécharger'}
+                    </button>
                   </div>
                   <div className="flex items-center gap-1">
                     <button
@@ -484,16 +519,22 @@ export function DocumentsWorkspace({ subjectId }: { subjectId: number }) {
       >
         {previewDoc && (
           <div className="space-y-4">
-            {['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(previewDoc.extension.toLowerCase()) ? (
+            {!previewUrl ? (
+              <div className="flex h-64 items-center justify-center rounded-lg border border-slate-200 text-xs text-slate-500 dark:border-slate-800">
+                Préparation de l’aperçu sécurisé...
+              </div>
+            ) : ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(previewDoc.extension.toLowerCase()) ? (
               <img
-                src={getAuthenticatedFileUrl(`/api/documents/${previewDoc.id}/download?inline=true`)}
+                src={previewUrl}
                 alt={previewDoc.display_name}
+                referrerPolicy="no-referrer"
                 className="mx-auto max-h-[70vh] rounded-lg object-contain"
               />
             ) : (
               <iframe
                 title={previewDoc.display_name}
-                src={getAuthenticatedFileUrl(`/api/documents/${previewDoc.id}/download?inline=true`)}
+                src={previewUrl}
+                sandbox="allow-same-origin"
                 className="h-[68vh] w-full rounded-lg border border-slate-200 dark:border-slate-700"
               />
             )}

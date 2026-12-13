@@ -4,7 +4,38 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { AdminModel } from '../models/AdminModel.ts';
 import { createNotification, logActivity, UPLOADS_DIR } from '../models/database.ts';
-import type { AuthedRequest } from '../middlewares/authMiddleware.ts';
+import { parsePositiveIntId, type AuthedRequest } from '../middlewares/authMiddleware.ts';
+
+const FORBIDDEN_EXTENSIONS = new Set([
+  'html',
+  'htm',
+  'xhtml',
+  'svg',
+  'xml',
+  'js',
+  'mjs',
+  'cjs',
+  'jsx',
+  'ts',
+  'tsx',
+  'php',
+  'phtml',
+  'asp',
+  'aspx',
+  'jsp',
+  'sh',
+  'bash',
+  'bat',
+  'cmd',
+  'ps1',
+  'exe',
+  'msi',
+  'dll',
+  'jar',
+  'com',
+  'scr',
+  'vbs',
+]);
 
 export const AdminController = {
   getOverview(_req: AuthedRequest, res: Response) {
@@ -14,16 +45,18 @@ export const AdminController = {
   listUsers(req: AuthedRequest, res: Response) {
     res.json(
       AdminModel.listUsers({
-        q: String(req.query.q || '').trim(),
-        institution: String(req.query.institution || '').trim(),
-        level: String(req.query.level || '').trim(),
-        specialty: String(req.query.specialty || '').trim(),
+        q: String(req.query.q || '').trim().slice(0, 120),
+        institution: String(req.query.institution || '').trim().slice(0, 120),
+        level: String(req.query.level || '').trim().slice(0, 80),
+        specialty: String(req.query.specialty || '').trim().slice(0, 120),
       })
     );
   },
 
   updateUser(req: AuthedRequest, res: Response) {
-    const targetId = Number(req.params.id);
+    const targetId = parsePositiveIntId(req.params.id);
+    if (!targetId) return res.status(400).json({ error: 'Identifiant utilisateur invalide.' });
+
     const parsed = z
       .object({
         status: z.enum(['active', 'suspended']).optional(),
@@ -108,7 +141,8 @@ export const AdminController = {
   },
 
   deleteUser(req: AuthedRequest, res: Response) {
-    const targetId = Number(req.params.id);
+    const targetId = parsePositiveIntId(req.params.id);
+    if (!targetId) return res.status(400).json({ error: 'Identifiant utilisateur invalide.' });
     if (targetId === req.user!.id) {
       return res.status(400).json({ error: 'Vous ne pouvez pas supprimer votre propre compte depuis la console.' });
     }
@@ -148,7 +182,8 @@ export const AdminController = {
   },
 
   flagDocument(req: AuthedRequest, res: Response) {
-    const id = Number(req.params.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant document invalide.' });
     const parsed = z
       .object({ is_flagged: z.boolean(), flag_reason: z.string().max(240).optional().default('') })
       .safeParse(req.body);
@@ -196,7 +231,21 @@ export const AdminController = {
       .safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Paramètres invalides.' });
 
-    const updated = AdminModel.updateSettings(parsed.data);
+    const sanitizedPayload = { ...parsed.data };
+    if (sanitizedPayload.allowed_extensions !== undefined) {
+      const cleaned = sanitizedPayload.allowed_extensions
+        .split(',')
+        .map((e) => e.trim().toLowerCase().replace(/^\./, ''))
+        .filter((e) => /^[a-z0-9]{1,10}$/.test(e) && !FORBIDDEN_EXTENSIONS.has(e));
+      if (cleaned.length === 0) {
+        return res.status(400).json({
+          error: 'Veuillez indiquer au moins une extension autorisée sécurisée (les formats exécutables ou HTML/SVG sont bloqués).',
+        });
+      }
+      sanitizedPayload.allowed_extensions = Array.from(new Set(cleaned)).join(',');
+    }
+
+    const updated = AdminModel.updateSettings(sanitizedPayload);
     logActivity({
       userId: req.user!.id,
       actorEmail: req.user!.email,

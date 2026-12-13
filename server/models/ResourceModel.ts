@@ -1,6 +1,13 @@
 import { db } from './database.ts';
+import { escapeLikePattern } from '../middlewares/authMiddleware.ts';
 
 type DbRow = Record<string, string | number | null>;
+
+const FORBIDDEN_EXTENSIONS = new Set([
+  'html', 'htm', 'xhtml', 'svg', 'svgz', 'xml', 'js', 'mjs', 'cjs', 'jsx',
+  'ts', 'tsx', 'php', 'phtml', 'asp', 'aspx', 'jsp', 'exe', 'dll', 'bat',
+  'cmd', 'sh', 'bash', 'ps1', 'msi', 'jar', 'vbs', 'scr', 'com',
+]);
 
 export const ResourceModel = {
   getUploadPolicy(): { maxBytes: number; allowedExts: Set<string> } {
@@ -11,7 +18,7 @@ export const ResourceModel = {
     const allowed = (row?.allowed_extensions ?? 'pdf,doc,docx,xls,xlsx,ppt,pptx,txt,png,jpg,jpeg,webp,gif,zip,mp4,webm')
       .split(',')
       .map((e) => e.trim().toLowerCase())
-      .filter(Boolean);
+      .filter((e) => Boolean(e) && !FORBIDDEN_EXTENSIONS.has(e));
     return { maxBytes: maxMb * 1024 * 1024, allowedExts: new Set(allowed) };
   },
 
@@ -424,12 +431,12 @@ export const ResourceModel = {
   },
 
   globalSearch(userId: number, query: string) {
-    const like = `%${query}%`;
+    const like = `%${escapeLikePattern(query)}%`;
     const semesters = db
-      .prepare(`SELECT id, name, description, period_start, period_end FROM semesters WHERE user_id = ? AND (name LIKE ? OR description LIKE ?) LIMIT 10`)
+      .prepare(`SELECT id, name, description, period_start, period_end FROM semesters WHERE user_id = ? AND (name LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\') LIMIT 10`)
       .all(userId, like, like);
     const units = db
-      .prepare(`SELECT id, code, title, description, semester_id FROM teaching_units WHERE user_id = ? AND (code LIKE ? OR title LIKE ? OR description LIKE ?) LIMIT 10`)
+      .prepare(`SELECT id, code, title, description, semester_id FROM teaching_units WHERE user_id = ? AND (code LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\') LIMIT 10`)
       .all(userId, like, like, like);
     const subjects = db
       .prepare(`
@@ -437,7 +444,7 @@ export const ResourceModel = {
         FROM subjects s
         JOIN teaching_units tu ON tu.id = s.teaching_unit_id
         JOIN semesters sem ON sem.id = tu.semester_id
-        WHERE s.user_id = ? AND (s.name LIKE ? OR s.code LIKE ? OR s.description LIKE ? OR s.teacher LIKE ?)
+        WHERE s.user_id = ? AND (s.name LIKE ? ESCAPE '\\' OR s.code LIKE ? ESCAPE '\\' OR s.description LIKE ? ESCAPE '\\' OR s.teacher LIKE ? ESCAPE '\\')
         LIMIT 15
       `)
       .all(userId, like, like, like, like);
@@ -445,7 +452,7 @@ export const ResourceModel = {
       .prepare(`
         SELECT n.id, n.subject_id, n.title, n.category, n.updated_at, s.name AS subject_name
         FROM notes n JOIN subjects s ON s.id = n.subject_id
-        WHERE n.user_id = ? AND (n.title LIKE ? OR n.plain_text LIKE ? OR n.category LIKE ?)
+        WHERE n.user_id = ? AND (n.title LIKE ? ESCAPE '\\' OR n.plain_text LIKE ? ESCAPE '\\' OR n.category LIKE ? ESCAPE '\\')
         LIMIT 15
       `)
       .all(userId, like, like, like);
@@ -453,7 +460,7 @@ export const ResourceModel = {
       .prepare(`
         SELECT d.id, d.subject_id, d.display_name, d.extension, d.size_bytes, s.name AS subject_name
         FROM documents d JOIN subjects s ON s.id = d.subject_id
-        WHERE d.user_id = ? AND (d.display_name LIKE ? OR d.description LIKE ? OR d.extension LIKE ?)
+        WHERE d.user_id = ? AND (d.display_name LIKE ? ESCAPE '\\' OR d.description LIKE ? ESCAPE '\\' OR d.extension LIKE ? ESCAPE '\\')
         LIMIT 15
       `)
       .all(userId, like, like, like);
@@ -461,7 +468,7 @@ export const ResourceModel = {
       .prepare(`
         SELECT v.id, v.subject_id, v.title, v.category, v.platform, s.name AS subject_name
         FROM videos v JOIN subjects s ON s.id = v.subject_id
-        WHERE v.user_id = ? AND (v.title LIKE ? OR v.description LIKE ? OR v.category LIKE ?)
+        WHERE v.user_id = ? AND (v.title LIKE ? ESCAPE '\\' OR v.description LIKE ? ESCAPE '\\' OR v.category LIKE ? ESCAPE '\\')
         LIMIT 15
       `)
       .all(userId, like, like, like);
@@ -469,7 +476,7 @@ export const ResourceModel = {
       .prepare(`
         SELECT l.id, l.subject_id, l.title, l.url, l.domain, l.category, s.name AS subject_name
         FROM saved_links l JOIN subjects s ON s.id = l.subject_id
-        WHERE l.user_id = ? AND (l.title LIKE ? OR l.url LIKE ? OR l.description LIKE ?)
+        WHERE l.user_id = ? AND (l.title LIKE ? ESCAPE '\\' OR l.url LIKE ? ESCAPE '\\' OR l.description LIKE ? ESCAPE '\\')
         LIMIT 15
       `)
       .all(userId, like, like, like);
@@ -495,11 +502,21 @@ export const ResourceModel = {
     db.prepare(`UPDATE notifications SET is_read = 1 WHERE user_id = ?`).run(userId);
   },
 
-  savePushSubscription(userId: number, endpoint: string, keys: Record<string, string>, enabled: boolean): void {
+  savePushSubscription(userId: number, endpoint: string, keys: Record<string, string>, enabled: boolean): boolean {
+    const existing = db
+      .prepare(`SELECT user_id FROM push_subscriptions WHERE endpoint = ?`)
+      .get(endpoint) as { user_id: number } | undefined;
+    if (existing && existing.user_id !== userId) {
+      return false;
+    }
+
     db.prepare(`
       INSERT INTO push_subscriptions (user_id, endpoint, keys_json, enabled)
       VALUES (?, ?, ?, ?)
-      ON CONFLICT(endpoint) DO UPDATE SET enabled = excluded.enabled, keys_json = excluded.keys_json
+      ON CONFLICT(endpoint) DO UPDATE
+      SET enabled = excluded.enabled, keys_json = excluded.keys_json
+      WHERE push_subscriptions.user_id = excluded.user_id
     `).run(userId, endpoint, JSON.stringify(keys), enabled ? 1 : 0);
+    return true;
   },
 };

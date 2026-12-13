@@ -280,114 +280,225 @@ export function AdminPaymentsPage() {
           Aucun versement ne correspond aux critères sélectionnés.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0D1526]">
-          <table className="w-full min-w-[820px] text-left text-xs">
-            <thead className="border-b border-slate-100 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-slate-900/40">
-              <tr>
-                <th className="px-4 py-3 font-medium">Étudiant</th>
-                <th className="px-4 py-3 font-medium">Opérateur</th>
-                <th className="px-4 py-3 font-medium">Expéditeur & Référence</th>
-                <th className="px-4 py-3 font-medium text-right">Montant</th>
-                <th className="px-4 py-3 font-medium">Date</th>
-                <th className="px-4 py-3 font-medium">Statut</th>
-                <th className="px-4 py-3 font-medium text-right">Décision</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {payments.map((p) => (
-                <tr key={p.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/30">
-                  <td className="px-4 py-3">
-                    <p className="font-semibold text-slate-900 dark:text-white">
+        <>
+          {/* Mobile / Tablet / Compact Laptop Card Grid */}
+          <div className="grid gap-3 md:grid-cols-2 xl:hidden">
+            {payments.map((p) => (
+              <article
+                key={p.id}
+                className="flex flex-col justify-between gap-3.5 rounded-2xl border border-slate-200 bg-white p-4 text-xs dark:border-slate-800 dark:bg-[#0D1526]"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-slate-900 dark:text-white">
                       {p.user_first_name} {p.user_last_name}
                     </p>
-                    <p className="text-slate-500">{p.user_email}</p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-2">
+                    <p className="truncate text-slate-500">{p.user_email}</p>
+                  </div>
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 font-medium whitespace-nowrap ${
+                      p.status === 'approved'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : p.status === 'pending'
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-red-600 dark:text-red-400'
+                    }`}
+                  >
+                    {p.status === 'approved' && <CheckCircle2 className="h-3.5 w-3.5" />}
+                    {p.status === 'pending' && <Clock className="h-3.5 w-3.5" />}
+                    {p.status === 'rejected' && <XCircle className="h-3.5 w-3.5" />}
+                    {p.status === 'approved' ? 'Validé' : p.status === 'pending' ? 'En attente' : 'Refusé'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50/80 p-3 dark:bg-slate-900/40">
+                  <div className="min-w-0">
+                    <p className="text-[11px] text-slate-400">Opérateur</p>
+                    <div className="mt-1 flex items-center gap-1.5">
                       {p.provider === 'wave' ? (
-                        <WaveMark className="h-6 w-6 shrink-0" />
+                        <WaveMark className="h-5 w-5 shrink-0" />
                       ) : (
-                        <OrangeMoneyMark className="h-6 w-6 shrink-0" />
+                        <OrangeMoneyMark className="h-5 w-5 shrink-0" />
                       )}
-                      <span className="font-medium text-slate-800 dark:text-slate-200">
+                      <span className="truncate font-medium text-slate-800 dark:text-slate-200">
                         {p.provider === 'wave' ? 'Wave' : 'Orange Money'}
                       </span>
                     </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="font-mono font-semibold text-accent">{p.transaction_ref}</p>
-                    <p className="font-mono text-slate-500 tabular-nums">
+                  </div>
+                  <div className="min-w-0 text-right">
+                    <p className="text-[11px] text-slate-400">Montant</p>
+                    <p className="mt-1 font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
+                      {p.amount_fcfa.toLocaleString('fr-FR')} FCFA
+                    </p>
+                  </div>
+                  <div className="col-span-2 min-w-0 border-t border-slate-200/70 pt-2 dark:border-slate-800">
+                    <p className="break-all font-mono font-semibold text-accent">{p.transaction_ref}</p>
+                    <p className="mt-0.5 font-mono text-slate-500 tabular-nums">
                       {p.sender_phone} {p.payer_name ? `· ${p.payer_name}` : ''}
                     </p>
-                    {p.admin_note && <p className="mt-0.5 text-[11px] text-slate-400">Note : {p.admin_note}</p>}
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
-                    {p.amount_fcfa.toLocaleString('fr-FR')} FCFA
-                  </td>
-                  <td className="px-4 py-3 font-mono tabular-nums text-slate-500">
-                    {formatDateTime(p.created_at)}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`inline-flex items-center gap-1 font-medium ${
-                        p.status === 'approved'
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : p.status === 'pending'
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : 'text-red-600 dark:text-red-400'
-                      }`}
-                    >
-                      {p.status === 'approved' && <CheckCircle2 className="h-3.5 w-3.5" />}
-                      {p.status === 'pending' && <Clock className="h-3.5 w-3.5" />}
-                      {p.status === 'rejected' && <XCircle className="h-3.5 w-3.5" />}
-                      {p.status === 'approved' ? 'Validé' : p.status === 'pending' ? 'En attente' : 'Refusé'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {p.status === 'pending' ? (
-                      <div className="inline-flex items-center gap-1.5">
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          disabled={busyId === p.id}
-                          onClick={() => handleReview(p.id, 'approved')}
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          Valider
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={busyId === p.id}
-                          onClick={() => {
-                            setRejectTarget(p);
-                            setRejectReason('');
-                          }}
-                        >
-                          <XCircle className="h-3.5 w-3.5 text-red-600" />
-                          Refuser
-                        </Button>
-                      </div>
-                    ) : p.status === 'rejected' ? (
+                    <p className="mt-0.5 font-mono text-[11px] text-slate-400 tabular-nums">
+                      {formatDateTime(p.created_at)}
+                    </p>
+                    {p.admin_note && <p className="mt-1 text-[11px] text-slate-400">Note : {p.admin_note}</p>}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  {p.status === 'pending' ? (
+                    <>
                       <Button
-                        variant="ghost"
+                        variant="outline"
+                        size="sm"
+                        disabled={busyId === p.id}
+                        onClick={() => {
+                          setRejectTarget(p);
+                          setRejectReason('');
+                        }}
+                      >
+                        <XCircle className="h-3.5 w-3.5 text-red-600" />
+                        Refuser
+                      </Button>
+                      <Button
+                        variant="primary"
                         size="sm"
                         disabled={busyId === p.id}
                         onClick={() => handleReview(p.id, 'approved')}
                       >
-                        Valider finalement
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Valider
                       </Button>
-                    ) : (
-                      <span className="text-[11px] text-slate-400">
-                        {p.reviewed_at ? formatShortDate(p.reviewed_at) : 'Actif'}
-                      </span>
-                    )}
-                  </td>
+                    </>
+                  ) : p.status === 'rejected' ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busyId === p.id}
+                      onClick={() => handleReview(p.id, 'approved')}
+                    >
+                      Valider finalement
+                    </Button>
+                  ) : (
+                    <span className="text-[11px] text-slate-400">
+                      Validé le {p.reviewed_at ? formatShortDate(p.reviewed_at) : '—'}
+                    </span>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+
+          {/* Wide Desktop Data Table */}
+          <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0D1526] xl:block">
+            <table className="w-full min-w-[960px] text-left text-xs">
+              <thead className="border-b border-slate-100 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-slate-900/40">
+                <tr>
+                  <th className="px-4 py-3 font-medium whitespace-nowrap">Étudiant</th>
+                  <th className="px-4 py-3 font-medium whitespace-nowrap">Opérateur</th>
+                  <th className="px-4 py-3 font-medium whitespace-nowrap">Expéditeur & Référence</th>
+                  <th className="px-4 py-3 text-right font-medium whitespace-nowrap">Montant</th>
+                  <th className="px-4 py-3 font-medium whitespace-nowrap">Date</th>
+                  <th className="px-4 py-3 font-medium whitespace-nowrap">Statut</th>
+                  <th className="px-4 py-3 text-right font-medium whitespace-nowrap">Décision</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {payments.map((p) => (
+                  <tr key={p.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/30">
+                    <td className="px-4 py-3">
+                      <p className="font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                        {p.user_first_name} {p.user_last_name}
+                      </p>
+                      <p className="max-w-[220px] truncate text-slate-500" title={p.user_email}>
+                        {p.user_email}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <div className="flex items-center gap-2">
+                        {p.provider === 'wave' ? (
+                          <WaveMark className="h-6 w-6 shrink-0" />
+                        ) : (
+                          <OrangeMoneyMark className="h-6 w-6 shrink-0" />
+                        )}
+                        <span className="font-medium text-slate-800 dark:text-slate-200">
+                          {p.provider === 'wave' ? 'Wave' : 'Orange Money'}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="font-mono font-semibold text-accent whitespace-nowrap">{p.transaction_ref}</p>
+                      <p className="font-mono text-slate-500 tabular-nums whitespace-nowrap">
+                        {p.sender_phone} {p.payer_name ? `· ${p.payer_name}` : ''}
+                      </p>
+                      {p.admin_note && <p className="mt-0.5 text-[11px] text-slate-400">Note : {p.admin_note}</p>}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
+                      {p.amount_fcfa.toLocaleString('fr-FR')} FCFA
+                    </td>
+                    <td className="px-4 py-3 font-mono tabular-nums text-slate-500 whitespace-nowrap">
+                      {formatDateTime(p.created_at)}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center gap-1 font-medium ${
+                          p.status === 'approved'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : p.status === 'pending'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-red-600 dark:text-red-400'
+                        }`}
+                      >
+                        {p.status === 'approved' && <CheckCircle2 className="h-3.5 w-3.5" />}
+                        {p.status === 'pending' && <Clock className="h-3.5 w-3.5" />}
+                        {p.status === 'rejected' && <XCircle className="h-3.5 w-3.5" />}
+                        {p.status === 'approved' ? 'Validé' : p.status === 'pending' ? 'En attente' : 'Refusé'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      {p.status === 'pending' ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={busyId === p.id}
+                            onClick={() => handleReview(p.id, 'approved')}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Valider
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busyId === p.id}
+                            onClick={() => {
+                              setRejectTarget(p);
+                              setRejectReason('');
+                            }}
+                          >
+                            <XCircle className="h-3.5 w-3.5 text-red-600" />
+                            Refuser
+                          </Button>
+                        </div>
+                      ) : p.status === 'rejected' ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busyId === p.id}
+                          onClick={() => handleReview(p.id, 'approved')}
+                        >
+                          Valider finalement
+                        </Button>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">
+                          {p.reviewed_at ? formatShortDate(p.reviewed_at) : 'Actif'}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       <Modal
@@ -408,7 +519,7 @@ export function AdminPaymentsPage() {
               rows={3}
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="Ex. Référence introuvable sur le compte +221 78 454 47 15 ou montant insuffisant."
+              placeholder="Ex. Référence de transaction introuvable ou montant reçu différent de 15 000 FCFA."
             />
           </div>
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -511,141 +622,309 @@ export function AdminUsersPage() {
 
       {isLoading ? (
         <SkeletonRows count={4} />
+      ) : (data?.users || []).length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-[#0D1526]">
+          Aucun utilisateur ne correspond aux filtres sélectionnés.
+        </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0D1526]">
-          <table className="w-full min-w-[860px] text-left text-xs">
-            <thead className="border-b border-slate-100 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-slate-900/40">
-              <tr>
-                <th className="px-4 py-3 font-medium">Utilisateur</th>
-                <th className="px-4 py-3 font-medium">Parcours</th>
-                <th className="px-4 py-3 font-medium">Rôle</th>
-                <th className="px-4 py-3 font-medium">Accès 15 000 F</th>
-                <th className="px-4 py-3 font-medium">Statut</th>
-                <th className="px-4 py-3 font-medium text-right">Stockage</th>
-                <th className="px-4 py-3 font-medium">Dernière connexion</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {(data?.users || []).map((u) => {
-                const isAdminRow = u.role_slug === 'admin';
-                const payStatus = isAdminRow ? 'exempt' : u.payment_status || 'unpaid';
-                return (
-                  <tr key={u.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/30">
-                    <td className="px-4 py-3">
-                      <p className="font-semibold text-slate-900 dark:text-white">
+        <>
+          {/* Responsive Card Grid for Mobile, Tablet & Compact Laptop (< 1280px) */}
+          <div className="grid gap-3 md:grid-cols-2 xl:hidden">
+            {(data?.users || []).map((u) => {
+              const isAdminRow = u.role_slug === 'admin';
+              const payStatus = isAdminRow ? 'exempt' : u.payment_status || 'unpaid';
+              return (
+                <article
+                  key={u.id}
+                  className="flex flex-col justify-between gap-3.5 rounded-2xl border border-slate-200 bg-white p-4 text-xs dark:border-slate-800 dark:bg-[#0D1526]"
+                >
+                  {/* Identity & Account Status */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
                         {u.first_name} {u.last_name}
                       </p>
-                      <p className="text-slate-500">{u.email}</p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="text-slate-800 dark:text-slate-200">{u.institution_name || '—'}</p>
-                      <p className="text-slate-500">
-                        {u.study_level || '—'} · {u.field_of_study || '—'}
+                      <p className="truncate text-slate-500" title={u.email}>
+                        {u.email}
                       </p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Select
-                        value={u.role_slug}
-                        onChange={(e) => updateUser(u.id, { role_slug: e.target.value }, 'Rôle mis à jour.')}
-                        className="h-8 w-32 text-xs"
-                      >
-                        <option value="student">Étudiant</option>
-                        <option value="admin">Administrateur</option>
-                      </Select>
-                    </td>
-                    <td className="px-4 py-3">
-                      {isAdminRow ? (
-                        <span className="font-medium text-blue-600 dark:text-blue-400">Admin (exempté)</span>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`font-medium ${
-                              payStatus === 'paid'
-                                ? 'text-emerald-600 dark:text-emerald-400'
+                    </div>
+                    <span
+                      className={`shrink-0 font-medium whitespace-nowrap ${
+                        u.status === 'active'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-red-600 dark:text-red-400'
+                      }`}
+                    >
+                      {u.status === 'active' ? 'Actif' : 'Suspendu'}
+                    </span>
+                  </div>
+
+                  {/* Academic Path */}
+                  <div className="rounded-xl bg-slate-50/80 p-3 dark:bg-slate-900/40">
+                    <p className="font-medium leading-snug text-slate-800 dark:text-slate-200">
+                      {u.institution_name || 'Établissement non renseigné'}
+                    </p>
+                    <p className="mt-0.5 text-slate-500">
+                      {u.study_level || '—'} · {u.field_of_study || '—'}
+                    </p>
+
+                    <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-slate-200/70 pt-2.5 dark:border-slate-800">
+                      <div className="min-w-0">
+                        <p className="text-[11px] text-slate-400">Accès 15 000 F</p>
+                        {isAdminRow ? (
+                          <p className="mt-0.5 font-medium text-blue-600 dark:text-blue-400">Admin (exempté)</p>
+                        ) : (
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span
+                              className={`font-medium whitespace-nowrap ${
+                                payStatus === 'paid'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : payStatus === 'pending'
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {payStatus === 'paid'
+                                ? 'Payé'
                                 : payStatus === 'pending'
-                                  ? 'text-amber-600 dark:text-amber-400'
-                                  : 'text-slate-500 dark:text-slate-400'
-                            }`}
-                          >
-                            {payStatus === 'paid'
-                              ? 'Payé'
-                              : payStatus === 'pending'
-                                ? 'En attente'
-                                : payStatus === 'rejected'
-                                  ? 'Refusé'
-                                  : 'Non payé'}
-                          </span>
-                          <button
-                            type="button"
+                                  ? 'En attente'
+                                  : payStatus === 'rejected'
+                                    ? 'Refusé'
+                                    : 'Non payé'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateUser(
+                                  u.id,
+                                  { payment_status: payStatus === 'paid' ? 'unpaid' : 'paid' },
+                                  payStatus === 'paid' ? 'Accès payant révoqué.' : 'Accès SORA activé manuellement.'
+                                )
+                              }
+                              className="text-[11px] font-medium text-accent hover:underline cursor-pointer whitespace-nowrap"
+                            >
+                              {payStatus === 'paid' ? 'Révoquer' : 'Activer'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 text-right">
+                        <p className="text-[11px] text-slate-400">Stockage</p>
+                        <p className="mt-0.5 font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                          {formatBytes(u.used_bytes)} / {formatBytes(u.quota_bytes)}
+                        </p>
+                      </div>
+
+                      <div className="col-span-2 flex items-center justify-between text-[11px] text-slate-400">
+                        <span>Dernière connexion</span>
+                        <span className="font-mono tabular-nums text-slate-500 dark:text-slate-300">
+                          {u.last_login_at ? formatDateTime(u.last_login_at) : '—'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Role & Actions Footer */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                    <Select
+                      aria-label={`Rôle de ${u.first_name} ${u.last_name}`}
+                      value={u.role_slug}
+                      onChange={(e) => updateUser(u.id, { role_slug: e.target.value }, 'Rôle mis à jour.')}
+                      className="h-9 min-w-[152px] flex-1 text-xs sm:flex-none"
+                    >
+                      <option value="student">Étudiant</option>
+                      <option value="admin">Administrateur</option>
+                    </Select>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="whitespace-nowrap"
+                        onClick={() =>
+                          updateUser(
+                            u.id,
+                            { status: u.status === 'active' ? 'suspended' : 'active' },
+                            u.status === 'active' ? 'Compte suspendu.' : 'Compte réactivé.'
+                          )
+                        }
+                      >
+                        {u.status === 'active' ? (
+                          <>
+                            <UserX className="h-3.5 w-3.5 text-amber-600" /> Suspendre
+                          </>
+                        ) : (
+                          <>
+                            <UserCheck className="h-3.5 w-3.5 text-emerald-600" /> Réactiver
+                          </>
+                        )}
+                      </Button>
+                      <button
+                        type="button"
+                        aria-label="Supprimer le compte"
+                        onClick={() => setDeleteTarget({ id: u.id, email: u.email })}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Wide Desktop Data Table (>= 1280px) */}
+          <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0D1526] xl:block">
+            <table className="w-full min-w-[1060px] text-left text-xs">
+              <thead className="border-b border-slate-100 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-slate-900/40">
+                <tr>
+                  <th className="px-4 py-3 font-medium whitespace-nowrap">Utilisateur</th>
+                  <th className="px-4 py-3 font-medium whitespace-nowrap">Parcours</th>
+                  <th className="px-4 py-3 font-medium whitespace-nowrap">Rôle</th>
+                  <th className="px-4 py-3 font-medium whitespace-nowrap">Accès 15 000 F</th>
+                  <th className="px-4 py-3 font-medium whitespace-nowrap">Statut</th>
+                  <th className="px-4 py-3 text-right font-medium whitespace-nowrap">Stockage</th>
+                  <th className="px-4 py-3 font-medium whitespace-nowrap">Dernière connexion</th>
+                  <th className="px-4 py-3 text-right font-medium whitespace-nowrap">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {(data?.users || []).map((u) => {
+                  const isAdminRow = u.role_slug === 'admin';
+                  const payStatus = isAdminRow ? 'exempt' : u.payment_status || 'unpaid';
+                  return (
+                    <tr key={u.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/30">
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                          {u.first_name} {u.last_name}
+                        </p>
+                        <p className="max-w-[220px] truncate text-slate-500" title={u.email}>
+                          {u.email}
+                        </p>
+                      </td>
+                      <td className="min-w-[220px] max-w-[280px] px-4 py-3">
+                        <p
+                          className="line-clamp-2 leading-snug text-slate-800 dark:text-slate-200"
+                          title={u.institution_name || '—'}
+                        >
+                          {u.institution_name || '—'}
+                        </p>
+                        <p
+                          className="mt-0.5 truncate text-slate-500"
+                          title={`${u.study_level || '—'} · ${u.field_of_study || '—'}`}
+                        >
+                          {u.study_level || '—'} · {u.field_of_study || '—'}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <Select
+                          aria-label={`Rôle de ${u.first_name} ${u.last_name}`}
+                          value={u.role_slug}
+                          onChange={(e) => updateUser(u.id, { role_slug: e.target.value }, 'Rôle mis à jour.')}
+                          className="h-8 min-w-[148px] text-xs"
+                        >
+                          <option value="student">Étudiant</option>
+                          <option value="admin">Administrateur</option>
+                        </Select>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        {isAdminRow ? (
+                          <span className="font-medium text-blue-600 dark:text-blue-400">Admin (exempté)</span>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`font-medium ${
+                                payStatus === 'paid'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : payStatus === 'pending'
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {payStatus === 'paid'
+                                ? 'Payé'
+                                : payStatus === 'pending'
+                                  ? 'En attente'
+                                  : payStatus === 'rejected'
+                                    ? 'Refusé'
+                                    : 'Non payé'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateUser(
+                                  u.id,
+                                  { payment_status: payStatus === 'paid' ? 'unpaid' : 'paid' },
+                                  payStatus === 'paid' ? 'Accès payant révoqué.' : 'Accès SORA activé manuellement.'
+                                )
+                              }
+                              className="text-[11px] font-medium text-accent hover:underline cursor-pointer"
+                            >
+                              {payStatus === 'paid' ? 'Révoquer' : 'Activer'}
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span
+                          className={`font-medium ${
+                            u.status === 'active'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-red-600 dark:text-red-400'
+                          }`}
+                        >
+                          {u.status === 'active' ? 'Actif' : 'Suspendu'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        {formatBytes(u.used_bytes)} / {formatBytes(u.quota_bytes)}
+                      </td>
+                      <td className="px-4 py-3 font-mono tabular-nums text-slate-500 whitespace-nowrap">
+                        {u.last_login_at ? formatDateTime(u.last_login_at) : '—'}
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="whitespace-nowrap"
                             onClick={() =>
                               updateUser(
                                 u.id,
-                                { payment_status: payStatus === 'paid' ? 'unpaid' : 'paid' },
-                                payStatus === 'paid' ? 'Accès payant révoqué.' : 'Accès SORA activé manuellement.'
+                                { status: u.status === 'active' ? 'suspended' : 'active' },
+                                u.status === 'active' ? 'Compte suspendu.' : 'Compte réactivé.'
                               )
                             }
-                            className="text-[11px] font-medium text-accent hover:underline cursor-pointer"
                           >
-                            {payStatus === 'paid' ? 'Révoquer' : 'Activer'}
+                            {u.status === 'active' ? (
+                              <>
+                                <UserX className="h-3.5 w-3.5 text-amber-600" /> Suspendre
+                              </>
+                            ) : (
+                              <>
+                                <UserCheck className="h-3.5 w-3.5 text-emerald-600" /> Réactiver
+                              </>
+                            )}
+                          </Button>
+                          <button
+                            type="button"
+                            aria-label="Supprimer le compte"
+                            onClick={() => setDeleteTarget({ id: u.id, email: u.email })}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`font-medium ${
-                          u.status === 'active' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
-                        }`}
-                      >
-                        {u.status === 'active' ? 'Actif' : 'Suspendu'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                      {formatBytes(u.used_bytes)} / {formatBytes(u.quota_bytes)}
-                    </td>
-                    <td className="px-4 py-3 font-mono tabular-nums text-slate-500">
-                      {u.last_login_at ? formatDateTime(u.last_login_at) : '—'}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            updateUser(
-                              u.id,
-                              { status: u.status === 'active' ? 'suspended' : 'active' },
-                              u.status === 'active' ? 'Compte suspendu.' : 'Compte réactivé.'
-                            )
-                          }
-                        >
-                          {u.status === 'active' ? (
-                            <>
-                              <UserX className="h-3.5 w-3.5 text-amber-600" /> Suspendre
-                            </>
-                          ) : (
-                            <>
-                              <UserCheck className="h-3.5 w-3.5 text-emerald-600" /> Réactiver
-                            </>
-                          )}
-                        </Button>
-                        <button
-                          type="button"
-                          aria-label="Supprimer le compte"
-                          onClick={() => setDeleteTarget({ id: u.id, email: u.email })}
-                          className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       <ConfirmDialog

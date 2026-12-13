@@ -36,13 +36,32 @@ export function formatDateTime(iso?: string | null): string {
   }).format(d);
 }
 
-export function getEmbedUrl(url: string, platform: string): string | null {
+export function toSafeExternalUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048 || /[\u0000-\u001F\u007F]/.test(trimmed)) return null;
   try {
-    const parsed = new URL(url);
+    const parsed = new URL(trimmed);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    if (platform === 'youtube' || parsed.hostname.includes('youtube.com') || parsed.hostname.includes('youtu.be')) {
+    if (parsed.username || parsed.password || !parsed.hostname) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+export function getEmbedUrl(url: string, platform: string): string | null {
+  const safeUrl = toSafeExternalUrl(url);
+  if (!safeUrl) return null;
+  try {
+    const parsed = new URL(safeUrl);
+    const host = parsed.hostname.toLowerCase();
+    const isYoutube = host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be';
+    const isVimeo = host === 'vimeo.com' || host.endsWith('.vimeo.com');
+
+    if (platform === 'youtube' || isYoutube) {
       let id = '';
-      if (parsed.hostname.includes('youtu.be')) {
+      if (host === 'youtu.be') {
         id = parsed.pathname.slice(1).split('/')[0];
       } else if (parsed.pathname.includes('/embed/')) {
         id = parsed.pathname.split('/embed/')[1]?.split('/')[0] || '';
@@ -52,7 +71,7 @@ export function getEmbedUrl(url: string, platform: string): string | null {
       const safeId = id.replace(/[^a-zA-Z0-9_-]/g, '');
       return safeId ? `https://www.youtube.com/embed/${safeId}` : null;
     }
-    if (platform === 'vimeo' || parsed.hostname.includes('vimeo.com')) {
+    if (platform === 'vimeo' || isVimeo) {
       const match = parsed.pathname.match(/\/(\d+)/);
       return match ? `https://player.vimeo.com/video/${match[1]}` : null;
     }

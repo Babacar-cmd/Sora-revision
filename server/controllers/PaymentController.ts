@@ -30,7 +30,7 @@ const reviewPaymentSchema = z.object({
 export const PaymentController = {
   getMyPayments(req: AuthedRequest, res: Response) {
     const user = AuthModel.getUserById(req.user!.id)!;
-    const config = PaymentModel.getConfig();
+    const config = PaymentModel.getPublicConfig();
     const payments = PaymentModel.listByUser(user.id);
     res.json({
       user,
@@ -91,8 +91,9 @@ export const PaymentController = {
 
     const updatedUser = AuthModel.getUserById(user.id)!;
     const payments = PaymentModel.listByUser(user.id);
+    const { recipient_phone: _hiddenRecipient, ...publicPayment } = payment;
     res.status(201).json({
-      payment,
+      payment: publicPayment,
       user: updatedUser,
       payments,
     });

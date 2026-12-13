@@ -24,7 +24,7 @@ import { toast } from 'sonner';
 import { apiRequest, ApiError } from '../../../models/apiClient';
 import { enqueueNoteMutation } from '../../../models/offlineSyncModel';
 import { useOnlineStatus } from '../../../controllers/usePWAController';
-import { formatDateTime } from '../../../lib/utils';
+import { formatDateTime, toSafeExternalUrl } from '../../../lib/utils';
 import type { NoteBlock, NoteBlockType, NoteItem } from '../../../models/sora';
 import { Button, ConfirmDialog, EmptyState, Input, Select } from '../ui/primitives';
 
@@ -601,9 +601,9 @@ export function NotesWorkspace({ subjectId }: { subjectId: number }) {
                             onChange={(e) => updateBlock(block.id, { caption: e.target.value })}
                             placeholder="Légende de l’illustration..."
                           />
-                          {block.url && /^https?:\/\//i.test(block.url) && (
+                          {toSafeExternalUrl(block.url) && (
                             <img
-                              src={block.url}
+                              src={toSafeExternalUrl(block.url)!}
                               alt={block.caption || 'Illustration de note'}
                               referrerPolicy="no-referrer"
                               className="max-h-64 rounded-lg object-contain"
@@ -625,9 +625,9 @@ export function NotesWorkspace({ subjectId }: { subjectId: number }) {
                             placeholder="https://..."
                             className="w-full sm:min-w-[180px] sm:flex-1"
                           />
-                          {block.url && /^https?:\/\//i.test(block.url) && (
+                          {toSafeExternalUrl(block.url) && (
                             <a
-                              href={block.url}
+                              href={toSafeExternalUrl(block.url)!}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex h-10 items-center justify-center gap-1 rounded-lg border border-slate-200 px-3 text-xs font-medium text-accent hover:bg-slate-50 dark:border-slate-700"

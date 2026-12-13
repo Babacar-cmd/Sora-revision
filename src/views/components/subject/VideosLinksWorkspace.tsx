@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Edit3,
@@ -12,8 +12,8 @@ import {
   Video,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiRequest, ApiError, getAuthenticatedFileUrl } from '../../../models/apiClient';
-import { formatShortDate, getEmbedUrl } from '../../../lib/utils';
+import { apiRequest, ApiError, requestScopedMediaUrl } from '../../../models/apiClient';
+import { formatShortDate, getEmbedUrl, toSafeExternalUrl } from '../../../lib/utils';
 import type { SavedLinkItem, VideoItem } from '../../../models/sora';
 import { Button, ConfirmDialog, EmptyState, FieldLabel, Input, Modal, Select, Textarea } from '../ui/primitives';
 
@@ -29,7 +29,30 @@ export function VideosWorkspace({ subjectId }: { subjectId: number }) {
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [playingVideo, setPlayingVideo] = useState<VideoItem | null>(null);
+  const [streamUrl, setStreamUrl] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<VideoItem | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!playingVideo || playingVideo.source_type !== 'upload') {
+      setStreamUrl(null);
+      return;
+    }
+    setStreamUrl(null);
+    requestScopedMediaUrl('video', playingVideo.id)
+      .then((nextUrl) => {
+        if (active) setStreamUrl(nextUrl);
+      })
+      .catch((err) => {
+        if (active) {
+          toast.error(err instanceof ApiError ? err.message : 'Lecture vidéo indisponible.');
+          setPlayingVideo(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [playingVideo]);
 
   const { data: videos = [], isLoading } = useQuery({
     queryKey: ['subject-videos', subjectId],
@@ -265,11 +288,13 @@ export function VideosWorkspace({ subjectId }: { subjectId: number }) {
         {playingVideo && (
           <div className="space-y-4">
             {playingVideo.source_type === 'upload' ? (
-              <video
-                controls
-                className="aspect-video w-full rounded-xl bg-black"
-                src={getAuthenticatedFileUrl(`/api/videos/${playingVideo.id}/stream`)}
-              />
+              streamUrl ? (
+                <video controls className="aspect-video w-full rounded-xl bg-black" src={streamUrl} />
+              ) : (
+                <div className="flex aspect-video w-full items-center justify-center rounded-xl bg-slate-950 text-xs text-slate-400">
+                  Préparation du flux vidéo sécurisé...
+                </div>
+              )
             ) : getEmbedUrl(playingVideo.url, playingVideo.platform) ? (
               <iframe
                 title={playingVideo.title}
@@ -283,14 +308,18 @@ export function VideosWorkspace({ subjectId }: { subjectId: number }) {
                 <p className="text-sm text-slate-600 dark:text-slate-300">
                   Cette plateforme ne prend pas en charge la lecture intégrée.
                 </p>
-                <a
-                  href={playingVideo.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline"
-                >
-                  Ouvrir la vidéo dans un nouvel onglet <ExternalLink className="h-4 w-4" />
-                </a>
+                {toSafeExternalUrl(playingVideo.url) ? (
+                  <a
+                    href={toSafeExternalUrl(playingVideo.url)!}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline"
+                  >
+                    Ouvrir la vidéo dans un nouvel onglet <ExternalLink className="h-4 w-4" />
+                  </a>
+                ) : (
+                  <p className="mt-2 text-xs text-red-500">Lien externe non pris en charge.</p>
+                )}
               </div>
             )}
           </div>
@@ -423,15 +452,19 @@ export function LinksWorkspace({ subjectId }: { subjectId: number }) {
               </div>
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-                <a
-                  href={link.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[32px] items-center gap-1.5 text-xs font-semibold text-accent hover:underline"
-                >
-                  Ouvrir le lien
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
+                {toSafeExternalUrl(link.url) ? (
+                  <a
+                    href={toSafeExternalUrl(link.url)!}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[32px] items-center gap-1.5 text-xs font-semibold text-accent hover:underline"
+                  >
+                    Ouvrir le lien
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                ) : (
+                  <span className="text-xs text-slate-400">Lien invalide</span>
+                )}
                 <div className="flex items-center gap-1">
                   <button
                     type="button"

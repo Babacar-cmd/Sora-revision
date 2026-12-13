@@ -6,17 +6,87 @@ import multer from 'multer';
 import { z } from 'zod';
 import { ResourceModel } from '../models/ResourceModel.ts';
 import { createNotification, logActivity, UPLOADS_DIR } from '../models/database.ts';
-import { isSafeHttpUrl, type AuthedRequest } from '../middlewares/authMiddleware.ts';
+import {
+  createScopedMediaToken,
+  isSafeHttpUrl,
+  parsePositiveIntId,
+  type AuthedRequest,
+} from '../middlewares/authMiddleware.ts';
+
+const FORBIDDEN_EXTENSIONS = new Set([
+  'html',
+  'htm',
+  'xhtml',
+  'svg',
+  'svgz',
+  'xml',
+  'js',
+  'mjs',
+  'cjs',
+  'jsx',
+  'ts',
+  'tsx',
+  'php',
+  'phtml',
+  'asp',
+  'aspx',
+  'jsp',
+  'exe',
+  'dll',
+  'bat',
+  'cmd',
+  'sh',
+  'bash',
+  'ps1',
+  'msi',
+  'jar',
+  'vbs',
+  'scr',
+  'com',
+]);
+
+const SAFE_MIME_BY_EXT: Record<string, string> = {
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  txt: 'text/plain; charset=utf-8',
+  csv: 'text/csv; charset=utf-8',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  zip: 'application/zip',
+  rar: 'application/vnd.rar',
+  '7z': 'application/x-7z-compressed',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  ogg: 'video/ogg',
+  mov: 'video/quicktime',
+};
+
+const INLINE_SAFE_EXTS = new Set(['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'txt']);
+
+const VIDEO_MIME_BY_EXT: Record<string, string> = {
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  ogg: 'video/ogg',
+  mov: 'video/quicktime',
+};
 
 export const uploadMiddleware = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
     filename: (_req, file, cb) => {
-      const ext = path.extname(file.originalname).toLowerCase().replace(/[^a-z0-9.]/g, '');
+      const ext = path.extname(file.originalname).toLowerCase().replace(/[^a-z0-9.]/g, '').slice(0, 12);
       cb(null, `${Date.now()}-${crypto.randomBytes(12).toString('hex')}${ext}`);
     },
   }),
-  limits: { fileSize: 100 * 1024 * 1024 },
+  limits: { fileSize: 100 * 1024 * 1024, files: 1 },
 });
 
 const noteBlockSchema = z.object({
@@ -46,6 +116,11 @@ const linkSchema = z.object({
   category: z.string().trim().min(1).max(60).optional().default('Référence'),
 });
 
+const mediaTokenSchema = z.object({
+  resource_type: z.enum(['document', 'video']),
+  resource_id: z.coerce.number().int().positive(),
+});
+
 function extractPlainText(blocks: Array<z.infer<typeof noteBlockSchema>>): string {
   return blocks
     .map((b) => {
@@ -63,8 +138,8 @@ function detectVideoPlatform(url: string): { platform: string; thumbnail: string
   try {
     const u = new URL(url);
     const host = u.hostname.toLowerCase();
-    if (host.includes('youtube.com') || host.includes('youtu.be')) {
-      const videoId = host.includes('youtu.be')
+    if (host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be') {
+      const videoId = host === 'youtu.be'
         ? u.pathname.slice(1).split('/')[0]
         : u.searchParams.get('v') || u.pathname.split('/').pop() || '';
       const cleanId = videoId.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -73,7 +148,7 @@ function detectVideoPlatform(url: string): { platform: string; thumbnail: string
         thumbnail: cleanId ? `https://i.ytimg.com/vi/${cleanId}/hqdefault.jpg` : '',
       };
     }
-    if (host.includes('vimeo.com')) return { platform: 'vimeo', thumbnail: '' };
+    if (host === 'vimeo.com' || host.endsWith('.vimeo.com')) return { platform: 'vimeo', thumbnail: '' };
   } catch {
     // ignore
   }
@@ -81,8 +156,8 @@ function detectVideoPlatform(url: string): { platform: string; thumbnail: string
 }
 
 function removeFileSafely(filenameOrPath: string, isFullPath = false): void {
-  const target = isFullPath ? filenameOrPath : path.resolve(UPLOADS_DIR, path.basename(filenameOrPath));
-  if ((isFullPath || target.startsWith(UPLOADS_DIR + path.sep)) && fs.existsSync(target)) {
+  const target = isFullPath ? path.resolve(filenameOrPath) : path.resolve(UPLOADS_DIR, path.basename(filenameOrPath));
+  if (target.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(target)) {
     try {
       fs.unlinkSync(target);
     } catch {
@@ -91,10 +166,50 @@ function removeFileSafely(filenameOrPath: string, isFullPath = false): void {
   }
 }
 
+function buildContentDisposition(disposition: 'inline' | 'attachment', filename: string): string {
+  const asciiFallback = filename
+    .replace(/[\r\n"\\]/g, '_')
+    .replace(/[^\x20-\x7E]/g, '_')
+    .trim() || 'document';
+  const encoded = encodeURIComponent(filename.replace(/[\r\n]/g, '')).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
+}
+
 export const ResourceController = {
+  // SCOPED MEDIA TOKEN
+  issueMediaToken(req: AuthedRequest, res: Response) {
+    const parsed = mediaTokenSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Paramètres de média invalides.' });
+    }
+
+    const userId = req.user!.id;
+    const { resource_type, resource_id } = parsed.data;
+
+    if (resource_type === 'document') {
+      const doc = ResourceModel.findDocument(resource_id, userId);
+      if (!doc) return res.status(404).json({ error: 'Document introuvable.' });
+    } else {
+      const video = ResourceModel.findUploadedVideo(resource_id, userId);
+      if (!video) return res.status(404).json({ error: 'Vidéo introuvable.' });
+    }
+
+    const { token, expiresAt } = createScopedMediaToken({
+      userId,
+      resourceType: resource_type,
+      resourceId: resource_id,
+      ttlSeconds: 300,
+    });
+    res.json({ token, expiresAt });
+  },
+
   // NOTES
   listNotes(req: AuthedRequest, res: Response) {
-    const subjectId = Number(req.params.subjectId);
+    const subjectId = parsePositiveIntId(req.params.subjectId);
+    if (!subjectId) return res.status(400).json({ error: 'Identifiant de matière invalide.' });
     const userId = req.user!.id;
     if (!ResourceModel.verifySubjectOwner(subjectId, userId)) {
       return res.status(404).json({ error: 'Matière introuvable.' });
@@ -103,7 +218,8 @@ export const ResourceController = {
   },
 
   createNote(req: AuthedRequest, res: Response) {
-    const subjectId = Number(req.params.subjectId);
+    const subjectId = parsePositiveIntId(req.params.subjectId);
+    if (!subjectId) return res.status(400).json({ error: 'Identifiant de matière invalide.' });
     const userId = req.user!.id;
     const subject = ResourceModel.verifySubjectOwner(subjectId, userId);
     if (!subject) return res.status(404).json({ error: 'Matière introuvable.' });
@@ -113,7 +229,7 @@ export const ResourceController = {
 
     const safeBlocks = parsed.data.blocks.map((b) => ({
       ...b,
-      url: b.url && (isSafeHttpUrl(b.url) || b.url.startsWith('/api/documents/')) ? b.url : '',
+      url: b.url && isSafeHttpUrl(b.url) ? b.url : '',
     }));
 
     const { id, record } = ResourceModel.createNote({
@@ -146,7 +262,8 @@ export const ResourceController = {
   },
 
   updateNote(req: AuthedRequest, res: Response) {
-    const id = Number(req.params.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant de note invalide.' });
     const userId = req.user!.id;
     const existing = ResourceModel.findNote(id, userId);
     if (!existing) return res.status(404).json({ error: 'Note introuvable.' });
@@ -166,7 +283,7 @@ export const ResourceController = {
     if (parsed.data.blocks) {
       const safeBlocks = parsed.data.blocks.map((b) => ({
         ...b,
-        url: b.url && (isSafeHttpUrl(b.url) || b.url.startsWith('/api/documents/')) ? b.url : '',
+        url: b.url && isSafeHttpUrl(b.url) ? b.url : '',
       }));
       contentJson = JSON.stringify(safeBlocks);
       plainText = extractPlainText(safeBlocks);
@@ -184,7 +301,9 @@ export const ResourceController = {
   },
 
   deleteNote(req: AuthedRequest, res: Response) {
-    if (!ResourceModel.deleteNote(Number(req.params.id), req.user!.id)) {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant de note invalide.' });
+    if (!ResourceModel.deleteNote(id, req.user!.id)) {
       return res.status(404).json({ error: 'Note introuvable.' });
     }
     res.json({ deleted: true });
@@ -192,7 +311,8 @@ export const ResourceController = {
 
   // FOLDERS & DOCUMENTS
   listDocuments(req: AuthedRequest, res: Response) {
-    const subjectId = Number(req.params.subjectId);
+    const subjectId = parsePositiveIntId(req.params.subjectId);
+    if (!subjectId) return res.status(400).json({ error: 'Identifiant de matière invalide.' });
     const userId = req.user!.id;
     if (!ResourceModel.verifySubjectOwner(subjectId, userId)) {
       return res.status(404).json({ error: 'Matière introuvable.' });
@@ -201,7 +321,8 @@ export const ResourceController = {
   },
 
   createFolder(req: AuthedRequest, res: Response) {
-    const subjectId = Number(req.params.subjectId);
+    const subjectId = parsePositiveIntId(req.params.subjectId);
+    if (!subjectId) return res.status(400).json({ error: 'Identifiant de matière invalide.' });
     const userId = req.user!.id;
     if (!ResourceModel.verifySubjectOwner(subjectId, userId)) {
       return res.status(404).json({ error: 'Matière introuvable.' });
@@ -212,17 +333,23 @@ export const ResourceController = {
   },
 
   deleteFolder(req: AuthedRequest, res: Response) {
-    if (!ResourceModel.deleteFolder(Number(req.params.id), req.user!.id)) {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant de dossier invalide.' });
+    if (!ResourceModel.deleteFolder(id, req.user!.id)) {
       return res.status(404).json({ error: 'Dossier introuvable.' });
     }
     res.json({ deleted: true });
   },
 
   uploadDocument(req: AuthedRequest, res: Response) {
-    const subjectId = Number(req.params.subjectId);
+    const subjectId = parsePositiveIntId(req.params.subjectId);
     const userId = req.user!.id;
     const file = req.file;
     if (!file) return res.status(400).json({ error: 'Aucun fichier fourni.' });
+    if (!subjectId) {
+      removeFileSafely(file.path, true);
+      return res.status(400).json({ error: 'Identifiant de matière invalide.' });
+    }
 
     const subject = ResourceModel.verifySubjectOwner(subjectId, userId);
     if (!subject) {
@@ -232,7 +359,7 @@ export const ResourceController = {
 
     const { maxBytes, allowedExts } = ResourceModel.getUploadPolicy();
     const ext = path.extname(file.originalname).replace('.', '').toLowerCase();
-    if (!ext || !allowedExts.has(ext)) {
+    if (!ext || FORBIDDEN_EXTENSIONS.has(ext) || !allowedExts.has(ext)) {
       removeFileSafely(file.path, true);
       return res.status(400).json({ error: `Format de fichier « .${ext || '?'} » non autorisé.` });
     }
@@ -249,19 +376,26 @@ export const ResourceController = {
 
     const displayName = String(req.body.display_name || file.originalname).trim().slice(0, 180) || file.originalname;
     const description = String(req.body.description || '').trim().slice(0, 500);
-    const folderId = req.body.folder_id ? Number(req.body.folder_id) : null;
-    if (folderId && !ResourceModel.folderExistsInSubject(folderId, subjectId, userId)) {
+    const rawFolderId = req.body.folder_id ? parsePositiveIntId(req.body.folder_id) : null;
+    if (req.body.folder_id && !rawFolderId) {
+      removeFileSafely(file.path, true);
+      return res.status(400).json({ error: 'Dossier invalide.' });
+    }
+    if (rawFolderId && !ResourceModel.folderExistsInSubject(rawFolderId, subjectId, userId)) {
       removeFileSafely(file.path, true);
       return res.status(400).json({ error: 'Dossier invalide.' });
     }
 
+    // Never trust client-supplied file.mimetype; derive strictly from verified extension allowlist
+    const safeMimeType = SAFE_MIME_BY_EXT[ext] || 'application/octet-stream';
+
     const { id, record } = ResourceModel.createDocument({
       userId,
       subjectId,
-      folderId,
+      folderId: rawFolderId,
       originalName: file.originalname.slice(0, 240),
       displayName,
-      mimeType: file.mimetype || 'application/octet-stream',
+      mimeType: safeMimeType,
       extension: ext,
       sizeBytes: file.size,
       storageFilename: file.filename,
@@ -288,7 +422,8 @@ export const ResourceController = {
   },
 
   updateDocument(req: AuthedRequest, res: Response) {
-    const id = Number(req.params.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant de document invalide.' });
     const userId = req.user!.id;
     const existing = ResourceModel.findDocument(id, userId);
     if (!existing) return res.status(404).json({ error: 'Document introuvable.' });
@@ -303,11 +438,21 @@ export const ResourceController = {
       .safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Données invalides.' });
 
+    // Prevent folder IDOR: verify target folder belongs to the user and same subject
+    if (parsed.data.folder_id !== undefined && parsed.data.folder_id !== null) {
+      if (!ResourceModel.folderExistsInSubject(parsed.data.folder_id, Number(existing.subject_id), userId)) {
+        return res.status(400).json({ error: 'Dossier cible invalide.' });
+      }
+    }
+
     res.json(ResourceModel.updateDocument(id, userId, existing, parsed.data));
   },
 
   downloadDocument(req: AuthedRequest, res: Response) {
-    const doc = ResourceModel.findDocument(Number(req.params.id), req.user!.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant de document invalide.' });
+
+    const doc = ResourceModel.findDocument(id, req.user!.id);
     if (!doc) return res.status(404).json({ error: 'Document introuvable.' });
 
     const resolvedPath = path.resolve(UPLOADS_DIR, path.basename(String(doc.storage_filename)));
@@ -315,16 +460,23 @@ export const ResourceController = {
       return res.status(404).json({ error: 'Fichier introuvable sur le serveur.' });
     }
 
-    const inline = req.query.inline === 'true';
-    const safeName = String(doc.display_name).replace(/["\r\n]/g, '');
-    res.setHeader('Content-Type', String(doc.mime_type || 'application/octet-stream'));
+    const ext = String(doc.extension || '').toLowerCase();
+    const safeMime = SAFE_MIME_BY_EXT[ext] || 'application/octet-stream';
+    const allowInline = req.query.inline === 'true' && INLINE_SAFE_EXTS.has(ext);
+    const disposition: 'inline' | 'attachment' = allowInline ? 'inline' : 'attachment';
+
+    res.setHeader('Content-Type', safeMime);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${safeName}"`);
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Content-Disposition', buildContentDisposition(disposition, String(doc.display_name || 'document')));
     fs.createReadStream(resolvedPath).pipe(res);
   },
 
   deleteDocument(req: AuthedRequest, res: Response) {
-    const storageFilename = ResourceModel.deleteDocument(Number(req.params.id), req.user!.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant de document invalide.' });
+    const storageFilename = ResourceModel.deleteDocument(id, req.user!.id);
     if (!storageFilename) return res.status(404).json({ error: 'Document introuvable.' });
     removeFileSafely(storageFilename);
     res.json({ deleted: true });
@@ -332,7 +484,8 @@ export const ResourceController = {
 
   // VIDEOS
   listVideos(req: AuthedRequest, res: Response) {
-    const subjectId = Number(req.params.subjectId);
+    const subjectId = parsePositiveIntId(req.params.subjectId);
+    if (!subjectId) return res.status(400).json({ error: 'Identifiant de matière invalide.' });
     const userId = req.user!.id;
     if (!ResourceModel.verifySubjectOwner(subjectId, userId)) {
       return res.status(404).json({ error: 'Matière introuvable.' });
@@ -341,16 +494,21 @@ export const ResourceController = {
   },
 
   createVideo(req: AuthedRequest, res: Response) {
-    const subjectId = Number(req.params.subjectId);
+    const subjectId = parsePositiveIntId(req.params.subjectId);
     const userId = req.user!.id;
     const file = req.file;
+    if (!subjectId) {
+      if (file) removeFileSafely(file.path, true);
+      return res.status(400).json({ error: 'Identifiant de matière invalide.' });
+    }
+
     const subject = ResourceModel.verifySubjectOwner(subjectId, userId);
     if (!subject) {
       if (file) removeFileSafely(file.path, true);
       return res.status(404).json({ error: 'Matière introuvable.' });
     }
 
-    const title = String(req.body.title || '').trim();
+    const title = String(req.body.title || '').trim().slice(0, 180);
     const description = String(req.body.description || '').trim().slice(0, 600);
     const category = String(req.body.category || 'Cours magistral').trim().slice(0, 60);
     if (title.length < 2) {
@@ -361,7 +519,7 @@ export const ResourceController = {
     if (file) {
       const { maxBytes } = ResourceModel.getUploadPolicy();
       const ext = path.extname(file.originalname).replace('.', '').toLowerCase();
-      if (!['mp4', 'webm', 'ogg', 'mov'].includes(ext)) {
+      if (!VIDEO_MIME_BY_EXT[ext]) {
         removeFileSafely(file.path, true);
         return res.status(400).json({ error: 'Format vidéo non pris en charge (mp4, webm, ogg, mov).' });
       }
@@ -369,6 +527,12 @@ export const ResourceController = {
         removeFileSafely(file.path, true);
         return res.status(400).json({ error: 'La vidéo dépasse la taille maximale autorisée.' });
       }
+      const quota = ResourceModel.getUserQuota(userId);
+      if (quota && quota.used_bytes + file.size > quota.quota_bytes) {
+        removeFileSafely(file.path, true);
+        return res.status(400).json({ error: 'Quota de stockage dépassé. Libérez de l’espace ou contactez un administrateur.' });
+      }
+
       const { id, record } = ResourceModel.createUploadedVideo({
         userId,
         subjectId,
@@ -418,18 +582,28 @@ export const ResourceController = {
   },
 
   streamVideo(req: AuthedRequest, res: Response) {
-    const video = ResourceModel.findUploadedVideo(Number(req.params.id), req.user!.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant de vidéo invalide.' });
+
+    const video = ResourceModel.findUploadedVideo(id, req.user!.id);
     if (!video || !video.storage_filename) return res.status(404).json({ error: 'Vidéo introuvable.' });
 
     const resolvedPath = path.resolve(UPLOADS_DIR, path.basename(video.storage_filename));
     if (!resolvedPath.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(resolvedPath)) {
       return res.status(404).json({ error: 'Fichier vidéo introuvable.' });
     }
+
+    const ext = path.extname(resolvedPath).replace('.', '').toLowerCase();
+    res.setHeader('Content-Type', VIDEO_MIME_BY_EXT[ext] || 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
     res.sendFile(resolvedPath);
   },
 
   deleteVideo(req: AuthedRequest, res: Response) {
-    const result = ResourceModel.deleteVideo(Number(req.params.id), req.user!.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant de vidéo invalide.' });
+    const result = ResourceModel.deleteVideo(id, req.user!.id);
     if (!result) return res.status(404).json({ error: 'Vidéo introuvable.' });
     if (result.isUpload && result.storageFilename) {
       removeFileSafely(result.storageFilename);
@@ -439,7 +613,8 @@ export const ResourceController = {
 
   // SAVED LINKS
   listLinks(req: AuthedRequest, res: Response) {
-    const subjectId = Number(req.params.subjectId);
+    const subjectId = parsePositiveIntId(req.params.subjectId);
+    if (!subjectId) return res.status(400).json({ error: 'Identifiant de matière invalide.' });
     const userId = req.user!.id;
     if (!ResourceModel.verifySubjectOwner(subjectId, userId)) {
       return res.status(404).json({ error: 'Matière introuvable.' });
@@ -448,7 +623,8 @@ export const ResourceController = {
   },
 
   createLink(req: AuthedRequest, res: Response) {
-    const subjectId = Number(req.params.subjectId);
+    const subjectId = parsePositiveIntId(req.params.subjectId);
+    if (!subjectId) return res.status(400).json({ error: 'Identifiant de matière invalide.' });
     const userId = req.user!.id;
     const subject = ResourceModel.verifySubjectOwner(subjectId, userId);
     if (!subject) return res.status(404).json({ error: 'Matière introuvable.' });
@@ -481,7 +657,8 @@ export const ResourceController = {
   },
 
   updateLink(req: AuthedRequest, res: Response) {
-    const id = Number(req.params.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant de lien invalide.' });
     const userId = req.user!.id;
     const existing = ResourceModel.findLink(id, userId);
     if (!existing) return res.status(404).json({ error: 'Lien introuvable.' });
@@ -498,7 +675,9 @@ export const ResourceController = {
   },
 
   deleteLink(req: AuthedRequest, res: Response) {
-    if (!ResourceModel.deleteLink(Number(req.params.id), req.user!.id)) {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant de lien invalide.' });
+    if (!ResourceModel.deleteLink(id, req.user!.id)) {
       return res.status(404).json({ error: 'Lien introuvable.' });
     }
     res.json({ deleted: true });
@@ -510,7 +689,7 @@ export const ResourceController = {
   },
 
   search(req: AuthedRequest, res: Response) {
-    const q = String(req.query.q || '').trim();
+    const q = String(req.query.q || '').trim().slice(0, 120);
     if (!q) {
       return res.json({ semesters: [], units: [], subjects: [], notes: [], documents: [], videos: [], links: [] });
     }
@@ -522,7 +701,9 @@ export const ResourceController = {
   },
 
   markNotificationRead(req: AuthedRequest, res: Response) {
-    ResourceModel.markNotificationRead(Number(req.params.id), req.user!.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Identifiant de notification invalide.' });
+    ResourceModel.markNotificationRead(id, req.user!.id);
     res.json({ ok: true });
   },
 
@@ -534,14 +715,19 @@ export const ResourceController = {
   savePushSubscription(req: AuthedRequest, res: Response) {
     const parsed = z
       .object({
-        endpoint: z.string().min(4).max(1000),
-        keys: z.record(z.string(), z.string()).optional().default({}),
+        endpoint: z.string().trim().min(8).max(1000),
+        keys: z.record(z.string().max(64), z.string().max(512)).optional().default({}),
         enabled: z.boolean().optional().default(true),
       })
       .safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: 'Souscription invalide.' });
+    if (!parsed.success || !isSafeHttpUrl(parsed.data.endpoint)) {
+      return res.status(400).json({ error: 'Souscription invalide.' });
+    }
 
-    ResourceModel.savePushSubscription(req.user!.id, parsed.data.endpoint, parsed.data.keys, parsed.data.enabled);
+    const saved = ResourceModel.savePushSubscription(req.user!.id, parsed.data.endpoint, parsed.data.keys, parsed.data.enabled);
+    if (!saved) {
+      return res.status(409).json({ error: 'Cet appareil est déjà associé à un autre compte.' });
+    }
     res.json({ saved: true });
   },
 };

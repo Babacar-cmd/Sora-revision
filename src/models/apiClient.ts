@@ -66,7 +66,49 @@ export async function apiRequest<T>(
   }
 }
 
-export function getAuthenticatedFileUrl(apiPath: string): string {
-  const sep = apiPath.includes('?') ? '&' : '?';
-  return memoryAuthToken ? `${apiPath}${sep}token=${encodeURIComponent(memoryAuthToken)}` : apiPath;
+export async function downloadAuthenticatedFile(apiPath: string, fallbackFilename: string): Promise<void> {
+  const reqHeaders = new Headers();
+  if (memoryAuthToken) {
+    reqHeaders.set('Authorization', `Bearer ${memoryAuthToken}`);
+  }
+  const res = await fetch(apiPath, { method: 'GET', headers: reqHeaders });
+  if (!res.ok) {
+    let message = `Erreur HTTP ${res.status}`;
+    try {
+      const data = (await res.json()) as { error?: string };
+      if (typeof data.error === 'string') message = data.error;
+    } catch {
+      // ignore non-JSON body
+    }
+    throw new ApiError(message, res.status);
+  }
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = blobUrl;
+    anchor.download = fallbackFilename || 'document';
+    anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+  }
+}
+
+export async function requestScopedMediaUrl(
+  resourceType: 'document' | 'video',
+  resourceId: number,
+  options?: { inline?: boolean }
+): Promise<string> {
+  const { token } = await apiRequest<{ token: string; expiresAt: number }>('/api/media-token', {
+    method: 'POST',
+    body: JSON.stringify({ resource_type: resourceType, resource_id: resourceId }),
+  });
+  if (resourceType === 'video') {
+    return `/api/videos/${resourceId}/stream?mt=${encodeURIComponent(token)}`;
+  }
+  const inlineParam = options?.inline ? 'inline=true&' : '';
+  return `/api/documents/${resourceId}/download?${inlineParam}mt=${encodeURIComponent(token)}`;
 }

@@ -224,7 +224,8 @@ export type PaymentRecordStatus = 'pending' | 'approved' | 'rejected';
 
 export interface PaymentConfig {
   amountFcfa: number;
-  recipientPhone: string;
+  merchantName: string;
+  recipientPhone?: string;
   providers: Array<{ id: PaymentProvider; label: string }>;
 }
 
@@ -233,7 +234,7 @@ export interface PaymentRecord {
   user_id: number;
   provider: PaymentProvider;
   amount_fcfa: number;
-  recipient_phone: string;
+  recipient_phone?: string;
   sender_phone: string;
   payer_name: string;
   transaction_ref: string;
