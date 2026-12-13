@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
@@ -229,7 +229,7 @@ const registerAccountSchema = z
     path: ['confirm_password'],
   });
 
-export function RegisterPage() {
+export function RegisterPage({ setupMode = false }: { setupMode?: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { setSession } = useAuth();
@@ -251,6 +251,7 @@ export function RegisterPage() {
   const {
     register,
     watch,
+    setValue,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<z.input<typeof registerAccountSchema>, unknown, z.output<typeof registerAccountSchema>>({
@@ -262,6 +263,15 @@ export function RegisterPage() {
   });
 
   const asAdmin = watch('as_admin');
+  const initialInstall = setupMode || pub?.hasAdminAccount === false;
+
+  useEffect(() => {
+    if (initialInstall) setValue('as_admin', true);
+  }, [initialInstall, setValue]);
+
+  if (setupMode && pub?.hasAdminAccount) {
+    return <Navigate to="/login" replace />;
+  }
 
   const onSubmit = async (values: z.output<typeof registerAccountSchema>) => {
     setServerError('');
@@ -278,7 +288,7 @@ export function RegisterPage() {
           last_name: values.last_name,
           email: values.email,
           password: values.password,
-          as_admin: values.as_admin,
+          as_admin: initialInstall || values.as_admin,
           admin_passcode: values.admin_passcode,
         }),
       });
@@ -297,9 +307,18 @@ export function RegisterPage() {
 
   return (
     <AuthShell
-      title="Créer ton compte SORA"
-      subtitle="Commence par créer ton compte personnel. Tu pourras ensuite configurer ton espace académique."
-      topSlot={<OnboardingSteps activeStep={1} />}
+      title={initialInstall ? 'Installer SORA' : 'Créer ton compte SORA'}
+      subtitle={
+        initialInstall
+          ? 'Commence par créer le compte administrateur principal. Il sera nécessaire avant l’ouverture des comptes étudiants.'
+          : 'Commence par créer ton compte personnel. Tu pourras ensuite configurer ton espace académique.'
+      }
+      topSlot={initialInstall ? (
+        <div className="mb-5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-3 text-xs leading-relaxed text-blue-800 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-200">
+          <strong className="font-semibold">Première installation</strong>
+          <span className="mt-1 block">Ce premier compte recevra automatiquement les droits administrateur de SORA.</span>
+        </div>
+      ) : <OnboardingSteps activeStep={1} />}
     >
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         {requireAccountFirst && (
@@ -366,16 +385,30 @@ export function RegisterPage() {
           {errors.confirm_password && <p className="mt-1 text-xs text-red-600">{errors.confirm_password.message}</p>}
         </div>
 
-        {pub?.adminBootstrapAvailable && (
+        {initialInstall ? (
+          <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-100">
+            <strong className="inline-flex items-center gap-1.5">
+              <Shield className="h-3.5 w-3.5" />
+              Compte administrateur principal
+            </strong>
+            <span className="mt-1 block leading-relaxed">
+              Ce compte pourra gérer les utilisateurs, les paiements et les paramètres de la plateforme.
+            </span>
+            {pub?.adminPasscodeConfigured && (
+              <div className="mt-3">
+                <FieldLabel htmlFor="reg-passcode">Code secret administrateur</FieldLabel>
+                <Input id="reg-passcode" type="password" placeholder="Saisir le code administrateur" {...register('admin_passcode')} />
+              </div>
+            )}
+          </div>
+        ) : pub?.adminBootstrapAvailable ? (
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/40">
             <label className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
               <input type="checkbox" className="mt-0.5 rounded border-slate-300" {...register('as_admin')} />
               <span className="flex-1">
                 <strong className="inline-flex items-center gap-1.5 text-[#0B162C] dark:text-white">
                   <Shield className="h-3.5 w-3.5 text-accent" />
-                  {pub.hasAdminAccount
-                    ? 'Créer avec le rôle Administrateur (code requis)'
-                    : 'Configuration initiale : revendiquer le compte Administrateur'}
+                  Créer avec le rôle Administrateur (code requis)
                 </strong>
                 <span className="mt-0.5 block text-slate-500 dark:text-slate-400">
                   Vous disposerez à la fois de la console d’administration et de votre espace étudiant.
@@ -390,9 +423,9 @@ export function RegisterPage() {
               </div>
             )}
           </div>
-        )}
+        ) : null}
 
-        {!asAdmin && (
+        {!initialInstall && !asAdmin && (
           <p className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-300">
             L’activation complète des fonctionnalités de SORA nécessite un règlement unique de{' '}
             <strong className="font-mono tabular-nums text-[#0B162C] dark:text-white">15 000 FCFA</strong> via{' '}

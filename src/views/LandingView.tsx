@@ -49,18 +49,20 @@ const ESSENTIALS = [
 export function LandingPage() {
   const { isAuthenticated, user, profile, themeMode, applyTheme } = useAuth();
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | 'contact' | null>(null);
+  const { data: publicConfig } = useQuery({
+    queryKey: ['public-config'],
+    queryFn: () => apiRequest<{ settings: ApplicationSettings; hasAdminAccount: boolean }>('/api/public/config'),
+  });
+
   const primaryDestination = !isAuthenticated
-    ? '/register'
+    ? publicConfig?.hasAdminAccount === false
+      ? '/admin-setup'
+      : '/register'
     : !user?.hasPaidAccess
       ? '/activation'
       : profile
         ? '/app'
         : '/setup-space';
-
-  const { data: publicConfig } = useQuery({
-    queryKey: ['public-config'],
-    queryFn: () => apiRequest<{ settings: ApplicationSettings }>('/api/public/config'),
-  });
 
   const isDark =
     themeMode === 'dark' ||
@@ -134,7 +136,9 @@ export function LandingPage() {
                 <Link to={primaryDestination} className="w-full sm:w-auto">
                   <Button variant="primary" size="lg" className="w-full sm:w-auto">
                     {!isAuthenticated
-                      ? 'Créer un compte gratuitement'
+                      ? publicConfig?.hasAdminAccount === false
+                        ? 'Installer SORA en tant qu’administrateur'
+                        : 'Créer un compte gratuitement'
                       : !user?.hasPaidAccess
                         ? 'Activer mon accès (15 000 FCFA)'
                         : profile

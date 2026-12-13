@@ -45,11 +45,13 @@ export async function apiRequest<T>(
     }
 
     if (!res.ok) {
-      throw new ApiError(
-        typeof json.error === 'string' ? json.error : `Erreur HTTP ${res.status}`,
-        res.status,
-        json
-      );
+      const message =
+        typeof json.error === 'string'
+          ? json.error
+          : res.status === 404 && url.startsWith('/api/')
+            ? 'Le service de connexion SORA n’est pas disponible pour le moment.'
+            : `Erreur HTTP ${res.status}`;
+      throw new ApiError(message, res.status, json);
     }
 
     if (cacheKey && (!rest.method || rest.method.toUpperCase() === 'GET')) {

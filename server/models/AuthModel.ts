@@ -182,6 +182,16 @@ export const AuthModel = {
         return { ok: false, status: 409, error: 'Un compte existe déjà avec cette adresse e-mail.' };
       }
 
+      const adminCount = AuthModel.countAdmins();
+      if (adminCount === 0 && !input.requestAdmin) {
+        db.exec('ROLLBACK');
+        return {
+          ok: false,
+          status: 409,
+          error: 'Configuration initiale requise : créez d’abord le compte administrateur de SORA.',
+        };
+      }
+
       let roleSlug: 'student' | 'admin' = 'student';
       if (input.requestAdmin) {
         if (input.envPasscode) {
@@ -194,7 +204,6 @@ export const AuthModel = {
           }
           roleSlug = 'admin';
         } else {
-          const adminCount = AuthModel.countAdmins();
           if (adminCount === 0) {
             roleSlug = 'admin';
           } else {
