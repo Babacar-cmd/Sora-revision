@@ -7,3 +7,6 @@ coverage/
 .env*
 !.env.example
 .env
+data/
+uploads/
+dev-dist/

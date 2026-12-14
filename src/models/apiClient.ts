@@ -36,11 +36,14 @@ export async function apiRequest<T>(
 
   try {
     const res = await fetch(url, { ...rest, headers: reqHeaders });
+    const contentType = res.headers.get('content-type') || '';
     const text = await res.text();
     let json: Record<string, unknown> = {};
+    let parsedOk = true;
     try {
       json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
     } catch {
+      parsedOk = false;
       json = {};
     }
 
@@ -49,9 +52,13 @@ export async function apiRequest<T>(
         typeof json.error === 'string'
           ? json.error
           : res.status === 404 && url.startsWith('/api/')
-            ? 'Le service de connexion SORA n’est pas disponible pour le moment.'
+            ? 'Le serveur backend SORA (/api) n’est pas actif sur cet hébergement. Déployez SORA avec un serveur Node.js (ex. Google AI Studio / Cloud Run).'
             : `Erreur HTTP ${res.status}`;
       throw new ApiError(message, res.status, json);
+    }
+
+    if (text && (!parsedOk || (!contentType.includes('application/json') && text.trimStart().startsWith('<')))) {
+      throw new ApiError('Le serveur API SORA est momentanément indisponible. Actualisez la page et réessayez.', 503);
     }
 
     if (cacheKey && (!rest.method || rest.method.toUpperCase() === 'GET')) {

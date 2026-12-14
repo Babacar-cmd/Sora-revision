@@ -187,8 +187,8 @@ export const AuthModel = {
         db.exec('ROLLBACK');
         return {
           ok: false,
-          status: 409,
-          error: 'Configuration initiale requise : créez d’abord le compte administrateur de SORA.',
+          status: 403,
+          error: 'Le compte Administrateur doit d’abord être installé avant la création de tout autre compte.',
         };
       }
 
@@ -203,17 +203,15 @@ export const AuthModel = {
             return { ok: false, status: 403, error: 'Code administrateur invalide.' };
           }
           roleSlug = 'admin';
+        } else if (adminCount === 0) {
+          roleSlug = 'admin';
         } else {
-          if (adminCount === 0) {
-            roleSlug = 'admin';
-          } else {
-            db.exec('ROLLBACK');
-            return {
-              ok: false,
-              status: 403,
-              error: 'La configuration initiale administrateur est déjà verrouillée.',
-            };
-          }
+          db.exec('ROLLBACK');
+          return {
+            ok: false,
+            status: 403,
+            error: 'La configuration initiale administrateur est déjà verrouillée.',
+          };
         }
       }
 

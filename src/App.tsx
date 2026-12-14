@@ -1,11 +1,12 @@
 import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
 import { registerSW } from 'virtual:pwa-register';
 import { AuthProvider, useAuth } from './controllers/AuthController';
+import { apiRequest } from './models/apiClient';
 import { LandingPage } from './views/LandingView';
-import { ForgotPasswordPage, LoginPage, RegisterPage, SetupSpacePage } from './views/AuthViews';
+import { ForgotPasswordPage, InstallAdminPage, LoginPage, RegisterPage, SetupSpacePage } from './views/AuthViews';
 import { PaymentActivationPage } from './views/PaymentActivationView';
 import { StudentLayout } from './views/layouts/StudentLayout';
 import { StudentDashboardPage } from './views/StudentDashboardView';
@@ -27,10 +28,32 @@ import {
   AdminStoragePage,
   AdminUsersPage,
 } from './views/AdminViews';
+import { Button, SoraLogo } from './views/components/ui/primitives';
 
-// Register PWA Service Worker with auto-update
+// Register PWA Service Worker in production only; clear any stale dev SW caches automatically
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  registerSW({ immediate: true });
+  if (import.meta.env.PROD) {
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloading) return;
+      reloading = true;
+      window.location.reload();
+    });
+    registerSW({ immediate: true });
+  } else {
+    navigator.serviceWorker.getRegistrations().then((regs) => {
+      for (const reg of regs) {
+        void reg.unregister();
+      }
+    });
+    if ('caches' in window) {
+      caches.keys().then((keys) => {
+        for (const key of keys) {
+          void caches.delete(key);
+        }
+      });
+    }
+  }
 }
 
 const queryClient = new QueryClient({
@@ -42,6 +65,69 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+function AdminBootstrapGate({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
+  const { isAuthenticated, user, profile } = useAuth();
+
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ['public-config'],
+    queryFn: () =>
+      apiRequest<{
+        hasAdminAccount: boolean;
+        requiresAdminSetup?: boolean;
+        adminBootstrapAvailable: boolean;
+        adminPasscodeConfigured: boolean;
+      }>('/api/public/config'),
+    staleTime: 0,
+    retry: 3,
+    retryDelay: 800,
+  });
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-[#F6F8FC] px-4 dark:bg-[#090F1D]">
+        <SoraLogo size="lg" />
+        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+          Vérification de l’état de la plateforme SORA...
+        </p>
+      </div>
+    );
+  }
+
+  if (isError || !data) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-[#F6F8FC] px-4 text-center dark:bg-[#090F1D]">
+        <SoraLogo size="lg" />
+        <p className="max-w-sm text-sm text-slate-600 dark:text-slate-300">
+          Connexion au serveur SORA en cours de rétablissement. Veuillez réessayer dans un instant.
+        </p>
+        <Button variant="primary" size="md" onClick={() => void refetch()}>
+          Réessayer
+        </Button>
+      </div>
+    );
+  }
+
+  const requiresAdminSetup = data.requiresAdminSetup ?? !data.hasAdminAccount;
+
+  // Before anything else, force installing the administrator account first
+  if (requiresAdminSetup && location.pathname !== '/install-admin') {
+    return <Navigate to="/install-admin" replace />;
+  }
+
+  // Once installed, lock /install-admin away
+  if (!requiresAdminSetup && location.pathname === '/install-admin') {
+    if (isAuthenticated) {
+      if (user?.roleSlug === 'admin') return <Navigate to="/admin" replace />;
+      if (!user?.hasPaidAccess) return <Navigate to="/activation" replace />;
+      return <Navigate to={profile ? '/app' : '/setup-space'} replace />;
+    }
+    return <Navigate to="/login" replace />;
+  }
+
+  return <>{children}</>;
+}
 
 function RequirePaymentGate({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, user, profile } = useAuth();
@@ -88,68 +174,73 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <BrowserRouter>
-          <Routes>
-            {/* Public routes */}
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/admin-setup" element={<RegisterPage setupMode />} />
-            <Route path="/register" element={<RegisterPage />} />
-            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-            <Route
-              path="/activation"
-              element={
-                <RequirePaymentGate>
-                  <PaymentActivationPage />
-                </RequirePaymentGate>
-              }
-            />
-            <Route
-              path="/setup-space"
-              element={
-                <RequireAccountForSpace>
-                  <SetupSpacePage />
-                </RequireAccountForSpace>
-              }
-            />
+          <AdminBootstrapGate>
+            <Routes>
+              {/* Mandatory initial Admin installation route */}
+              <Route path="/install-admin" element={<InstallAdminPage />} />
+              <Route path="/admin-setup" element={<Navigate to="/install-admin" replace />} />
 
-            {/* Student personal workspace (accessible to paid students and exempt admins) */}
-            <Route
-              path="/app"
-              element={
-                <RequireStudent>
-                  <StudentLayout />
-                </RequireStudent>
-              }
-            >
-              <Route index element={<StudentDashboardPage />} />
-              <Route path="academics" element={<AcademicsPage />} />
-              <Route path="subjects/:id" element={<SubjectWorkspacePage />} />
-              <Route path="favorites" element={<FavoritesPage />} />
-              <Route path="search" element={<GlobalSearchPage />} />
-              <Route path="notifications" element={<NotificationsPage />} />
-              <Route path="settings" element={<StudentSettingsPage />} />
-            </Route>
+              {/* Public routes */}
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route
+                path="/activation"
+                element={
+                  <RequirePaymentGate>
+                    <PaymentActivationPage />
+                  </RequirePaymentGate>
+                }
+              />
+              <Route
+                path="/setup-space"
+                element={
+                  <RequireAccountForSpace>
+                    <SetupSpacePage />
+                  </RequireAccountForSpace>
+                }
+              />
 
-            {/* Visually separated Administrator Console */}
-            <Route
-              path="/admin"
-              element={
-                <RequireAdmin>
-                  <AdminLayout />
-                </RequireAdmin>
-              }
-            >
-              <Route index element={<AdminOverviewPage />} />
-              <Route path="payments" element={<AdminPaymentsPage />} />
-              <Route path="users" element={<AdminUsersPage />} />
-              <Route path="academics" element={<AdminAcademicsPage />} />
-              <Route path="storage" element={<AdminStoragePage />} />
-              <Route path="settings" element={<AdminSettingsPage />} />
-              <Route path="logs" element={<AdminLogsPage />} />
-            </Route>
+              {/* Student personal workspace (accessible to paid students and exempt admins) */}
+              <Route
+                path="/app"
+                element={
+                  <RequireStudent>
+                    <StudentLayout />
+                  </RequireStudent>
+                }
+              >
+                <Route index element={<StudentDashboardPage />} />
+                <Route path="academics" element={<AcademicsPage />} />
+                <Route path="subjects/:id" element={<SubjectWorkspacePage />} />
+                <Route path="favorites" element={<FavoritesPage />} />
+                <Route path="search" element={<GlobalSearchPage />} />
+                <Route path="notifications" element={<NotificationsPage />} />
+                <Route path="settings" element={<StudentSettingsPage />} />
+              </Route>
 
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+              {/* Visually separated Administrator Console */}
+              <Route
+                path="/admin"
+                element={
+                  <RequireAdmin>
+                    <AdminLayout />
+                  </RequireAdmin>
+                }
+              >
+                <Route index element={<AdminOverviewPage />} />
+                <Route path="payments" element={<AdminPaymentsPage />} />
+                <Route path="users" element={<AdminUsersPage />} />
+                <Route path="academics" element={<AdminAcademicsPage />} />
+                <Route path="storage" element={<AdminStoragePage />} />
+                <Route path="settings" element={<AdminSettingsPage />} />
+                <Route path="logs" element={<AdminLogsPage />} />
+              </Route>
+
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </AdminBootstrapGate>
         </BrowserRouter>
         <Toaster position="top-right" richColors closeButton />
       </AuthProvider>

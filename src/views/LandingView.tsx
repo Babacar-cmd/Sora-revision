@@ -56,7 +56,7 @@ export function LandingPage() {
 
   const primaryDestination = !isAuthenticated
     ? publicConfig?.hasAdminAccount === false
-      ? '/admin-setup'
+      ? '/install-admin'
       : '/register'
     : !user?.hasPaidAccess
       ? '/activation'

@@ -3,7 +3,6 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import multer from 'multer';
-import { createServer as createViteServer } from 'vite';
 import { rateLimit } from './server/middlewares/authMiddleware.ts';
 import { authRoutes } from './server/routes/authRoutes.ts';
 import { paymentRoutes } from './server/routes/paymentRoutes.ts';
@@ -34,11 +33,26 @@ app.use('/api', (req, res, next) => {
   res.setHeader('Pragma', 'no-cache');
 
   const origin = req.headers.origin;
-  if (origin) {
+  const fetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  if (fetchSite === 'cross-site') {
+    return res.status(403).json({ error: 'Origine de requête non autorisée.' });
+  }
+  if (origin && fetchSite !== 'same-origin') {
     const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const expectedHostname = rawHost.replace(/:\d+$/, '').toLowerCase();
+    const isLocalProxyHost = expectedHostname === 'localhost' || expectedHostname === '127.0.0.1' || expectedHostname === '0.0.0.0';
+    let appUrlHostname = '';
     try {
-      const originHost = new URL(origin).host;
-      if (rawHost && originHost !== rawHost) {
+      if (process.env.APP_URL) appUrlHostname = new URL(process.env.APP_URL).hostname.toLowerCase();
+    } catch {
+      // ignore invalid APP_URL
+    }
+    try {
+      const originHostname = new URL(origin).hostname.toLowerCase();
+      const allowedHostnames = new Set([expectedHostname, appUrlHostname].filter(Boolean));
+      const matchesAllowed = allowedHostnames.has(originHostname);
+      const isTrustedLocalProxyForward = isLocalProxyHost && originHostname.endsWith('.run.app');
+      if (allowedHostnames.size > 0 && !matchesAllowed && !isTrustedLocalProxyForward) {
         return res.status(403).json({ error: 'Origine de requête non autorisée.' });
       }
     } catch {
@@ -89,11 +103,21 @@ async function startServer() {
   const distDir = path.resolve(process.cwd(), 'dist');
 
   if (isProd && fs.existsSync(distDir)) {
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html') || filePath.endsWith('sw.js') || filePath.endsWith('registerSW.js')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.sendFile(path.resolve(distDir, 'index.html'));
     });
   } else {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

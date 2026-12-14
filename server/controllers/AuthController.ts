@@ -38,6 +38,7 @@ export const AuthController = {
       adminBootstrapAvailable: adminCount === 0 || Boolean(process.env.SORA_ADMIN_PASSCODE?.trim()),
       adminPasscodeConfigured: Boolean(process.env.SORA_ADMIN_PASSCODE?.trim()),
       hasAdminAccount: adminCount > 0,
+      requiresAdminSetup: adminCount === 0,
     });
   },
 
@@ -113,6 +114,13 @@ export const AuthController = {
   },
 
   login(req: Request, res: Response) {
+    if (AuthModel.countAdmins() === 0) {
+      return res.status(409).json({
+        code: 'ADMIN_SETUP_REQUIRED',
+        error: 'Le compte Administrateur doit d’abord être installé avant toute connexion à SORA.',
+      });
+    }
+
     const parsed = z.object({ email: z.string().trim().email().max(160), password: z.string().min(1).max(128) }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Identifiants invalides.' });
 
@@ -182,6 +190,13 @@ export const AuthController = {
   },
 
   forgotPassword(req: Request, res: Response) {
+    if (AuthModel.countAdmins() === 0) {
+      return res.status(409).json({
+        code: 'ADMIN_SETUP_REQUIRED',
+        error: 'Le compte Administrateur doit d’abord être installé avant d’utiliser SORA.',
+      });
+    }
+
     const parsed = z.object({ email: z.string().trim().email().max(160) }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Adresse e-mail invalide.' });
 
@@ -207,6 +222,13 @@ export const AuthController = {
   },
 
   resetPassword(req: Request, res: Response) {
+    if (AuthModel.countAdmins() === 0) {
+      return res.status(409).json({
+        code: 'ADMIN_SETUP_REQUIRED',
+        error: 'Le compte Administrateur doit d’abord être installé avant d’utiliser SORA.',
+      });
+    }
+
     const parsed = z
       .object({
         email: z.string().trim().email().max(160),

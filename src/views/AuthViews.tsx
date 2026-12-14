@@ -2,9 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
-import { ArrowLeft, Check, Eye, EyeOff, KeyRound, LogOut, Shield } from 'lucide-react';
+import { ArrowLeft, Check, Eye, EyeOff, KeyRound, LogOut, Shield, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiRequest, ApiError } from '../models/apiClient';
 import { useAuth } from '../controllers/AuthController';
@@ -81,21 +81,25 @@ function AuthShell({
   children,
   wide = false,
   topSlot,
+  hideBackLink = false,
 }: {
   title: string;
   subtitle: string;
   children: React.ReactNode;
   wide?: boolean;
   topSlot?: React.ReactNode;
+  hideBackLink?: boolean;
 }) {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-[#F6F8FC] px-3.5 py-6 dark:bg-[#090F1D] sm:px-4 sm:py-10">
       <div className={`w-full ${wide ? 'max-w-2xl' : 'max-w-md'}`}>
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 sm:mb-6">
-          <Link to="/" className="inline-flex min-h-[36px] items-center gap-2 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Retour à l’accueil
-          </Link>
+        <div className={`mb-5 flex flex-wrap items-center gap-3 sm:mb-6 ${hideBackLink ? 'justify-center' : 'justify-between'}`}>
+          {!hideBackLink && (
+            <Link to="/" className="inline-flex min-h-[36px] items-center gap-2 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Retour à l’accueil
+            </Link>
+          )}
           <SoraLogo />
         </div>
 
@@ -110,6 +114,176 @@ function AuthShell({
   );
 }
 
+const installAdminSchema = z
+  .object({
+    first_name: z.string().trim().min(2, 'Prénom requis'),
+    last_name: z.string().trim().min(2, 'Nom requis'),
+    email: z.string().trim().email('Adresse e-mail invalide'),
+    password: z.string().min(8, '8 caractères minimum'),
+    confirm_password: z.string().min(1, 'Veuillez confirmer le mot de passe'),
+    admin_passcode: z.string().optional().default(''),
+  })
+  .refine((data) => data.password === data.confirm_password, {
+    message: 'Les mots de passe ne correspondent pas',
+    path: ['confirm_password'],
+  });
+
+export function InstallAdminPage() {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { setSession } = useAuth();
+  const [showPwd, setShowPwd] = useState(false);
+  const [serverError, setServerError] = useState('');
+
+  const { data: pub } = useQuery({
+    queryKey: ['public-config'],
+    queryFn: () =>
+      apiRequest<{
+        adminBootstrapAvailable: boolean;
+        adminPasscodeConfigured: boolean;
+        hasAdminAccount: boolean;
+        requiresAdminSetup?: boolean;
+      }>('/api/public/config'),
+  });
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<z.input<typeof installAdminSchema>, unknown, z.output<typeof installAdminSchema>>({
+    resolver: zodResolver(installAdminSchema),
+    defaultValues: {
+      admin_passcode: '',
+    },
+  });
+
+  const onSubmit = async (values: z.output<typeof installAdminSchema>) => {
+    setServerError('');
+    try {
+      const data = await apiRequest<{
+        token: string;
+        user: AuthUser;
+        profile: AcademicProfile | null;
+        verificationToken?: string;
+      }>('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          first_name: values.first_name,
+          last_name: values.last_name,
+          email: values.email,
+          password: values.password,
+          as_admin: true,
+          admin_passcode: values.admin_passcode,
+        }),
+      });
+      setSession(data);
+      await qc.invalidateQueries({ queryKey: ['public-config'] });
+      toast.success('Compte Administrateur installé avec succès !');
+      navigate('/admin', { replace: true });
+    } catch (err) {
+      setServerError(err instanceof ApiError ? err.message : 'Installation du compte administrateur impossible.');
+    }
+  };
+
+  return (
+    <AuthShell
+      title="Installation de l’Administrateur SORA"
+      subtitle="Avant toute utilisation de la plateforme, créez le compte Administrateur principal pour initialiser SORA."
+      hideBackLink
+      topSlot={
+        <div className="mb-4 flex items-start gap-3 rounded-xl border border-blue-200/80 bg-blue-50/70 p-3.5 text-xs text-blue-950 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-100">
+          <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+            <ShieldCheck className="h-4 w-4" />
+          </span>
+          <div className="min-w-0 space-y-0.5">
+            <p className="font-semibold">Étape 1 obligatoire · Initialisation sécurisée</p>
+            <p className="leading-relaxed text-blue-800/90 dark:text-blue-200/80">
+              Ce compte dispose de l’accès complet à la console d’administration (validation des paiements Wave/Orange Money, gestion des utilisateurs et paramètres) ainsi que de son espace académique personnel exempté.
+            </p>
+          </div>
+        </div>
+      }
+    >
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        {serverError && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
+            {serverError}
+          </div>
+        )}
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <FieldLabel htmlFor="admin-firstname">Prénom</FieldLabel>
+            <Input id="admin-firstname" placeholder="Babacar" {...register('first_name')} />
+            {errors.first_name && <p className="mt-1 text-xs text-red-600">{errors.first_name.message}</p>}
+          </div>
+          <div>
+            <FieldLabel htmlFor="admin-lastname">Nom</FieldLabel>
+            <Input id="admin-lastname" placeholder="Mbow" {...register('last_name')} />
+            {errors.last_name && <p className="mt-1 text-xs text-red-600">{errors.last_name.message}</p>}
+          </div>
+        </div>
+
+        <div>
+          <FieldLabel htmlFor="admin-email">Adresse e-mail administrateur</FieldLabel>
+          <Input id="admin-email" type="email" placeholder="admin@sora.edu" {...register('email')} />
+          {errors.email && <p className="mt-1 text-xs text-red-600">{errors.email.message}</p>}
+        </div>
+
+        <div>
+          <FieldLabel htmlFor="admin-password">Mot de passe (8 caractères min.)</FieldLabel>
+          <div className="relative">
+            <Input
+              id="admin-password"
+              type={showPwd ? 'text' : 'password'}
+              placeholder="••••••••"
+              className="pr-10"
+              {...register('password')}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPwd((v) => !v)}
+              aria-label="Afficher le mot de passe"
+              className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+            >
+              {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+          {errors.password && <p className="mt-1 text-xs text-red-600">{errors.password.message}</p>}
+        </div>
+
+        <div>
+          <FieldLabel htmlFor="admin-confirm-password">Confirmer le mot de passe</FieldLabel>
+          <Input
+            id="admin-confirm-password"
+            type={showPwd ? 'text' : 'password'}
+            placeholder="••••••••"
+            {...register('confirm_password')}
+          />
+          {errors.confirm_password && <p className="mt-1 text-xs text-red-600">{errors.confirm_password.message}</p>}
+        </div>
+
+        {pub?.adminPasscodeConfigured && (
+          <div>
+            <FieldLabel htmlFor="admin-passcode">Code secret administrateur</FieldLabel>
+            <Input
+              id="admin-passcode"
+              type="password"
+              placeholder="Saisir le code de déploiement"
+              {...register('admin_passcode')}
+            />
+          </div>
+        )}
+
+        <Button type="submit" variant="primary" size="lg" className="w-full" disabled={isSubmitting}>
+          <Shield className="h-4 w-4" />
+          {isSubmitting ? 'Installation en cours...' : 'Installer le compte Administrateur'}
+        </Button>
+      </form>
+    </AuthShell>
+  );
+}
+
 const loginSchema = z.object({
   email: z.string().email('Adresse e-mail invalide'),
   password: z.string().min(1, 'Mot de passe requis'),
@@ -117,6 +291,7 @@ const loginSchema = z.object({
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const { setSession } = useAuth();
   const [showPwd, setShowPwd] = useState(false);
   const [serverError, setServerError] = useState('');
@@ -137,7 +312,10 @@ export function LoginPage() {
         { method: 'POST', body: JSON.stringify(values) }
       );
       setSession(data);
-      if (!data.user.hasPaidAccess) {
+      if (data.user.roleSlug === 'admin' && !data.profile) {
+        toast.success(`Bon retour, ${data.user.firstName} !`);
+        navigate('/admin');
+      } else if (!data.user.hasPaidAccess) {
         toast.info('Active ton accès SORA via Wave ou Orange Money (15 000 FCFA) pour continuer.');
         navigate('/activation');
       } else if (data.profile) {
@@ -148,6 +326,12 @@ export function LoginPage() {
         navigate('/setup-space');
       }
     } catch (err) {
+      if (err instanceof ApiError && err.payload?.code === 'ADMIN_SETUP_REQUIRED') {
+        await qc.invalidateQueries({ queryKey: ['public-config'] });
+        toast.info('Installez d’abord le compte Administrateur de SORA.');
+        navigate('/install-admin', { replace: true });
+        return;
+      }
       setServerError(err instanceof ApiError ? err.message : 'Connexion impossible.');
     }
   };
@@ -232,6 +416,7 @@ const registerAccountSchema = z
 export function RegisterPage({ setupMode = false }: { setupMode?: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const qc = useQueryClient();
   const { setSession } = useAuth();
   const [showPwd, setShowPwd] = useState(false);
   const [serverError, setServerError] = useState('');
@@ -293,6 +478,7 @@ export function RegisterPage({ setupMode = false }: { setupMode?: boolean }) {
         }),
       });
       setSession(data);
+      await qc.invalidateQueries({ queryKey: ['public-config'] });
       if (data.user.hasPaidAccess) {
         toast.success('Compte Administrateur créé ! Configure maintenant ton espace académique.');
         navigate('/setup-space', { replace: true });
@@ -516,17 +702,28 @@ export function SetupSpacePage() {
             </strong>{' '}
             <span className="break-all text-slate-400">({user.email})</span>
           </div>
-          <button
-            type="button"
-            onClick={async () => {
-              await logout();
-              navigate('/login');
-            }}
-            className="inline-flex items-center gap-1 font-medium text-slate-500 hover:text-red-600 dark:text-slate-400 cursor-pointer"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Changer de compte
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            {user.roleSlug === 'admin' && (
+              <Link
+                to="/admin"
+                className="inline-flex items-center gap-1 font-semibold text-accent hover:underline"
+              >
+                <Shield className="h-3.5 w-3.5" />
+                Console Admin
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={async () => {
+                await logout();
+                navigate('/login');
+              }}
+              className="inline-flex items-center gap-1 font-medium text-slate-500 hover:text-red-600 dark:text-slate-400 cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Changer de compte
+            </button>
+          </div>
         </div>
       )}
 
