@@ -141,6 +141,10 @@ function AuthShell({
 function extractReadableError(err: unknown, fallback: string): string {
   if (err instanceof ApiError) return err.message;
   const msg = err instanceof Error ? err.message : '';
+  if (msg.includes('auth/unauthorized-domain')) {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'ce domaine';
+    return `Ce domaine (${host}) n’est pas encore autorisé dans Firebase Authentication. Ajoutez « ${host} » dans Firebase Console → Authentication → Settings → Authorized domains.`;
+  }
   if (msg.includes('popup-closed-by-user')) return 'Fenêtre de connexion Google fermée avant la fin.';
   if (msg.includes('popup-blocked')) return 'Veuillez autoriser l’ouverture de la fenêtre Google dans votre navigateur.';
   return msg || fallback;
