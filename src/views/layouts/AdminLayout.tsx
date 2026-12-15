@@ -35,7 +35,6 @@ export function AdminLayout() {
   const { data: overviewData } = useQuery({
     queryKey: ['admin-overview'],
     queryFn: () => apiRequest<{ summary: Record<string, number> }>('/api/admin/overview'),
-    refetchInterval: 30000,
   });
   const pendingPayments = overviewData?.summary?.pending_payments ?? 0;
 

@@ -8,10 +8,8 @@ import {
   ExternalLink,
   FileText,
   FolderKanban,
-  Laptop,
   Layers,
   Link2,
-  Lock,
   LogOut,
   NotebookPen,
   Palette,
@@ -19,8 +17,8 @@ import {
   PlaySquare,
   RefreshCw,
   Search,
+  ShieldCheck,
   Star,
-  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiRequest, ApiError } from '../models/apiClient';
@@ -571,8 +569,6 @@ export function StudentSettingsPage() {
   const { user, profile, themeMode, themeAccent, applyTheme, updateUserLocal, triggerSyncNow, pendingSyncCount, logout } =
     useAuth();
   const [saving, setSaving] = useState(false);
-  const [pwdSaving, setPwdSaving] = useState(false);
-  const [pwdForm, setPwdForm] = useState({ current_password: '', new_password: '', confirm_password: '' });
 
   const [form, setForm] = useState({
     first_name: user?.firstName || '',
@@ -584,14 +580,6 @@ export function StudentSettingsPage() {
     specialty: profile?.specialty || '',
     current_academic_year: profile?.current_academic_year || '',
     bio: profile?.bio || '',
-  });
-
-  const { data: meData, refetch: refetchSessions } = useQuery({
-    queryKey: ['auth-me'],
-    queryFn: () =>
-      apiRequest<{
-        sessions: Array<{ id: number; user_agent: string; ip_address: string; created_at: string; expires_at: string }>;
-      }>('/api/auth/me'),
   });
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -624,41 +612,6 @@ export function StudentSettingsPage() {
     }
   };
 
-  const revokeSession = async (id: number) => {
-    await apiRequest(`/api/auth/sessions/${id}`, { method: 'DELETE' });
-    refetchSessions();
-    toast.success('Session révoquée.');
-  };
-
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (pwdForm.new_password.length < 8) {
-      toast.error('Le nouveau mot de passe doit contenir au moins 8 caractères.');
-      return;
-    }
-    if (pwdForm.new_password !== pwdForm.confirm_password) {
-      toast.error('Les nouveaux mots de passe ne correspondent pas.');
-      return;
-    }
-    setPwdSaving(true);
-    try {
-      await apiRequest('/api/auth/change-password', {
-        method: 'POST',
-        body: JSON.stringify({
-          current_password: pwdForm.current_password,
-          new_password: pwdForm.new_password,
-        }),
-      });
-      setPwdForm({ current_password: '', new_password: '', confirm_password: '' });
-      refetchSessions();
-      toast.success('Mot de passe mis à jour. Vos autres sessions ont été déconnectées.');
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Impossible de modifier le mot de passe.');
-    } finally {
-      setPwdSaving(false);
-    }
-  };
-
   return (
     <div className="space-y-8">
       <div className="border-b border-slate-200 pb-5 dark:border-slate-800">
@@ -666,7 +619,7 @@ export function StudentSettingsPage() {
           Paramètres & Apparence
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Gère ton profil universitaire, la personnalisation du thème, tes sessions et l’installation PWA.
+          Gère ton profil universitaire, la personnalisation du thème, ton compte Google et l’installation PWA.
         </p>
       </div>
 
@@ -787,86 +740,30 @@ export function StudentSettingsPage() {
             </div>
           </div>
 
-          <form
-            onSubmit={handleChangePassword}
-            className="space-y-3.5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-[#0D1526]"
-          >
-            <div className="flex items-center gap-2">
-              <Lock className="h-4 w-4 text-accent" />
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-                Mot de passe & Sécurité
-              </h2>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Le changement de mot de passe déconnecte automatiquement toutes vos autres sessions actives.
-            </p>
-            <div>
-              <FieldLabel>Mot de passe actuel</FieldLabel>
-              <Input
-                type="password"
-                required
-                value={pwdForm.current_password}
-                onChange={(e) => setPwdForm({ ...pwdForm, current_password: e.target.value })}
-              />
-            </div>
-            <div>
-              <FieldLabel>Nouveau mot de passe (8 caractères min.)</FieldLabel>
-              <Input
-                type="password"
-                required
-                minLength={8}
-                value={pwdForm.new_password}
-                onChange={(e) => setPwdForm({ ...pwdForm, new_password: e.target.value })}
-              />
-            </div>
-            <div>
-              <FieldLabel>Confirmer le nouveau mot de passe</FieldLabel>
-              <Input
-                type="password"
-                required
-                minLength={8}
-                value={pwdForm.confirm_password}
-                onChange={(e) => setPwdForm({ ...pwdForm, confirm_password: e.target.value })}
-              />
-            </div>
-            <div className="flex justify-end pt-1">
-              <Button type="submit" variant="primary" size="sm" disabled={pwdSaving}>
-                {pwdSaving ? 'Mise à jour...' : 'Changer le mot de passe'}
-              </Button>
-            </div>
-          </form>
-
           <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-[#0D1526]">
             <div className="flex items-center gap-2">
-              <Laptop className="h-4 w-4 text-accent" />
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">Sessions actives</h2>
+              <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+                Compte Google & Sécurité
+              </h2>
             </div>
-            <ul className="mt-3 divide-y divide-slate-100 text-xs dark:divide-slate-800">
-              {(meData?.sessions || []).slice(0, 5).map((s) => (
-                <li key={s.id} className="flex items-center justify-between gap-3 py-2.5">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-slate-800 dark:text-slate-200">
-                      {s.user_agent?.slice(0, 48) || 'Navigateur'}
-                    </p>
-                    <p className="font-mono text-[11px] text-slate-400">{formatDateTime(s.created_at)}</p>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Révoquer la session"
-                    onClick={() => revokeSession(s.id)}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-950/40 cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-
-            <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800 lg:hidden">
+            <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              Ton compte est protégé directement par l’authentification sécurisée Google / Firebase. Aucun mot de passe supplémentaire à retenir.
+            </p>
+            <div className="mt-3 space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+              <p className="truncate font-medium text-slate-900 dark:text-white">{user?.email}</p>
+              <p className="text-slate-500 dark:text-slate-400">
+                Statut :{' '}
+                <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                  {user?.roleSlug === 'admin' ? 'Administrateur SORA' : 'Accès SORA actif'}
+                </span>
+              </p>
+            </div>
+            <div className="mt-4">
               <Button
                 type="button"
                 variant="outline"
-                size="md"
+                size="sm"
                 onClick={async () => {
                   await logout();
                   toast.success('Vous êtes déconnecté.');

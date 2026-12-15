@@ -158,7 +158,6 @@ export function PaymentActivationPage() {
         config: PaymentConfig;
         payments: PaymentRecord[];
       }>('/api/payments/me'),
-    refetchInterval: user?.paymentStatus === 'pending' ? 15000 : false,
   });
 
   useEffect(() => {

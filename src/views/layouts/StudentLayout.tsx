@@ -1,10 +1,9 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Bell,
   Bookmark,
-  CheckCircle2,
   FolderKanban,
   LayoutDashboard,
   LogOut,
@@ -15,11 +14,10 @@ import {
   Sun,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiRequest, ApiError } from '../../models/apiClient';
+import { apiRequest } from '../../models/apiClient';
 import { useAuth } from '../../controllers/AuthController';
 import { cn, getInitials } from '../../lib/utils';
-import { Button, OfflineBanner, PWAInstallButton, SoraLogo } from '../components/ui/primitives';
-import type { AuthUser } from '../../models/sora';
+import { OfflineBanner, PWAInstallButton, SoraLogo } from '../components/ui/primitives';
 
 const NAV_ITEMS = [
   { to: '/app', label: 'Tableau de bord', icon: LayoutDashboard, end: true },
@@ -34,20 +32,16 @@ export function StudentLayout() {
   const {
     user,
     profile,
-    pendingVerificationToken,
     themeMode,
     applyTheme,
     logout,
-    updateUserLocal,
     pendingSyncCount,
   } = useAuth();
   const navigate = useNavigate();
-  const [verifying, setVerifying] = useState(false);
 
   const { data: notifData } = useQuery({
     queryKey: ['notifications'],
     queryFn: () => apiRequest<{ unreadCount: number }>('/api/notifications', { cacheKey: 'notifications' }),
-    refetchInterval: 30000,
   });
 
   const unreadCount = notifData?.unreadCount || 0;
@@ -59,23 +53,6 @@ export function StudentLayout() {
     await logout();
     toast.success('Vous êtes déconnecté.');
     navigate('/');
-  };
-
-  const handleVerifyEmail = async () => {
-    if (!pendingVerificationToken) return;
-    setVerifying(true);
-    try {
-      const res = await apiRequest<{ verified: boolean; user: AuthUser }>('/api/auth/verify-email', {
-        method: 'POST',
-        body: JSON.stringify({ token: pendingVerificationToken }),
-      });
-      updateUserLocal(res.user);
-      toast.success('Adresse e-mail vérifiée avec succès.');
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Vérification impossible.');
-    } finally {
-      setVerifying(false);
-    }
   };
 
   return (
@@ -220,20 +197,6 @@ export function StudentLayout() {
       {/* Main Content Viewport */}
       <main className="min-w-0 lg:pl-64">
         <div className="mx-auto w-full max-w-6xl px-3.5 py-5 pb-24 sm:px-6 sm:py-6 lg:px-8 lg:pb-10">
-          {!user?.emailVerifiedAt && pendingVerificationToken && (
-            <div className="mb-5 flex flex-col items-start justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/80 px-4 py-3 text-xs text-blue-950 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-100 sm:flex-row sm:items-center">
-              <div className="flex items-start gap-2.5 sm:items-center">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400 sm:mt-0" />
-                <span className="break-words">
-                  Confirme ton adresse e-mail (<strong className="break-all">{user?.email}</strong>) pour sécuriser la récupération de ton compte.
-                </span>
-              </div>
-              <Button size="sm" variant="primary" onClick={handleVerifyEmail} disabled={verifying} className="w-full sm:w-auto">
-                {verifying ? 'Vérification...' : 'Vérifier mon e-mail'}
-              </Button>
-            </div>
-          )}
-
           <Outlet />
         </div>
       </main>

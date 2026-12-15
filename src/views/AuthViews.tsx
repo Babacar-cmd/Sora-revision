@@ -4,8 +4,9 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
-import { ArrowLeft, Check, KeyRound, LogOut, Shield, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Check, Copy, ExternalLink, KeyRound, LogOut, Shield, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { apiRequest, ApiError } from '../models/apiClient';
 import { installAdminWithGoogle, signInOrRegisterStudentWithGoogle } from '../models/firebaseHelpers';
 import { useAuth } from '../controllers/AuthController';
@@ -138,42 +139,111 @@ function AuthShell({
   );
 }
 
-function extractReadableError(err: unknown, fallback: string): string {
-  if (err instanceof ApiError) return err.message;
+interface AuthErrorState {
+  message: string;
+  isUnauthorizedDomain?: boolean;
+}
+
+function parseAuthError(err: unknown, fallback: string): AuthErrorState {
+  if (err instanceof ApiError) return { message: err.message };
   const msg = err instanceof Error ? err.message : '';
   if (msg.includes('auth/unauthorized-domain')) {
-    const host = typeof window !== 'undefined' ? window.location.hostname : 'ce domaine';
-    return `Ce domaine (${host}) n’est pas encore autorisé dans Firebase Authentication. Ajoutez « ${host} » dans Firebase Console → Authentication → Settings → Authorized domains.`;
+    return {
+      isUnauthorizedDomain: true,
+      message: 'Ce domaine n’est pas encore autorisé pour la connexion Google.',
+    };
   }
-  if (msg.includes('popup-closed-by-user')) return 'Fenêtre de connexion Google fermée avant la fin.';
-  if (msg.includes('popup-blocked')) return 'Veuillez autoriser l’ouverture de la fenêtre Google dans votre navigateur.';
-  return msg || fallback;
+  if (msg.includes('popup-closed-by-user')) {
+    return { message: 'Fenêtre de connexion Google fermée avant la fin.' };
+  }
+  if (msg.includes('popup-blocked')) {
+    return { message: 'Veuillez autoriser l’ouverture de la fenêtre Google dans votre navigateur.' };
+  }
+  return { message: msg || fallback };
+}
+
+function AuthErrorAlert({ error }: { error: AuthErrorState | null }) {
+  const [copied, setCopied] = useState(false);
+
+  if (!error) return null;
+
+  if (!error.isUnauthorizedDomain) {
+    return (
+      <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
+        {error.message}
+      </div>
+    );
+  }
+
+  const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+  const firebaseAuthSettingsUrl = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
+
+  const copyHost = async () => {
+    if (!currentHost || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(currentHost);
+      setCopied(true);
+      toast.success('Domaine copié ! Ajoute-le dans Firebase → Authorized domains.');
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      toast.error('Copie impossible automatiquement.');
+    }
+  };
+
+  return (
+    <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/90 p-3.5 text-xs text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-100">
+      <div className="space-y-1">
+        <p className="font-semibold">Autorisation du domaine requise (1 fois)</p>
+        <p className="leading-relaxed text-amber-900/90 dark:text-amber-200/85">
+          Copie le domaine ci-dessous puis ajoute-le dans Firebase Console → <strong>Authorized domains</strong> :
+        </p>
+      </div>
+      {currentHost && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/80 bg-white px-3 py-2 dark:border-amber-800 dark:bg-[#0B162C]">
+          <code className="truncate font-mono text-[11px] font-semibold text-slate-900 dark:text-white">
+            {currentHost}
+          </code>
+          <button
+            type="button"
+            onClick={copyHost}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-200 dark:bg-amber-900/60 dark:text-amber-100 cursor-pointer"
+          >
+            {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+            {copied ? 'Copié' : 'Copier'}
+          </button>
+        </div>
+      )}
+      <a
+        href={firebaseAuthSettingsUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#0B162C] px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+      >
+        Ouvrir Firebase Console · Authorized domains
+        <ExternalLink className="h-3.5 w-3.5" />
+      </a>
+    </div>
+  );
 }
 
 export function InstallAdminPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { setSession } = useAuth();
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
   const [loading, setLoading] = useState(false);
-  const [serverError, setServerError] = useState('');
+  const [serverError, setServerError] = useState<AuthErrorState | null>(null);
 
-  const handleInstallAdmin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setServerError('');
+  const handleInstallAdmin = async () => {
+    setServerError(null);
     setLoading(true);
     try {
-      const data = await installAdminWithGoogle({
-        firstName: firstName.trim() || undefined,
-        lastName: lastName.trim() || undefined,
-      });
+      const data = await installAdminWithGoogle();
       setSession({ token: 'firebase-session', user: data.user, profile: data.profile });
       await qc.invalidateQueries({ queryKey: ['public-config'] });
       toast.success('Compte Administrateur installé avec succès dans le cloud !');
       navigate('/admin', { replace: true });
     } catch (err) {
-      setServerError(extractReadableError(err, 'Installation du compte administrateur impossible.'));
+      setServerError(parseAuthError(err, 'Installation du compte administrateur impossible.'));
     } finally {
       setLoading(false);
     }
@@ -182,7 +252,7 @@ export function InstallAdminPage() {
   return (
     <AuthShell
       title="Installation de l’Administrateur SORA"
-      subtitle="Avant toute utilisation de la plateforme, connectez le compte Google Administrateur principal pour initialiser SORA."
+      subtitle="Connecte ton compte Google Administrateur en un clic pour initialiser la plateforme."
       hideBackLink
       topSlot={
         <div className="mb-4 flex items-start gap-3 rounded-xl border border-blue-200/80 bg-blue-50/70 p-3.5 text-xs text-blue-950 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-100">
@@ -190,55 +260,33 @@ export function InstallAdminPage() {
             <ShieldCheck className="h-4 w-4" />
           </span>
           <div className="min-w-0 space-y-0.5">
-            <p className="font-semibold">Étape 1 obligatoire · Initialisation Cloud Firebase</p>
+            <p className="font-semibold">Initialisation unique · Cloud Firebase</p>
             <p className="leading-relaxed text-blue-800/90 dark:text-blue-200/80">
-              Ce compte administrateur dispose de l’accès complet à la console de supervision (validation des paiements Wave/Orange Money, gestion des comptes et paramètres) ainsi que d’un espace académique exempté.
+              Accès complet à la console de supervision (validation Wave / Orange Money, gestion des comptes) et espace académique inclus.
             </p>
           </div>
         </div>
       }
     >
-      <form onSubmit={handleInstallAdmin} className="space-y-4">
-        {serverError && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
-            {serverError}
-          </div>
-        )}
+      <div className="space-y-4">
+        <AuthErrorAlert error={serverError} />
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <FieldLabel htmlFor="admin-firstname" optional>
-              Prénom
-            </FieldLabel>
-            <Input
-              id="admin-firstname"
-              value={firstName}
-              onChange={(e) => setFirstName(e.target.value)}
-              placeholder="Babacar"
-            />
-          </div>
-          <div>
-            <FieldLabel htmlFor="admin-lastname" optional>
-              Nom
-            </FieldLabel>
-            <Input
-              id="admin-lastname"
-              value={lastName}
-              onChange={(e) => setLastName(e.target.value)}
-              placeholder="Mbow"
-            />
-          </div>
-        </div>
-
-        <Button type="submit" variant="primary" size="lg" className="w-full" disabled={loading}>
+        <Button
+          type="button"
+          variant="primary"
+          size="lg"
+          className="w-full"
+          disabled={loading}
+          onClick={handleInstallAdmin}
+        >
           <GoogleIcon className="h-4 w-4 rounded-full bg-white p-0.5" />
           {loading ? 'Initialisation en cours...' : 'Installer l’Administrateur avec Google'}
         </Button>
 
         <p className="text-center text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-          Une fois l’administrateur installé, la plateforme s’ouvre automatiquement aux inscriptions étudiants.
+          Une fois activé, SORA s’ouvre automatiquement aux inscriptions étudiants.
         </p>
-      </form>
+      </div>
     </AuthShell>
   );
 }
@@ -248,10 +296,10 @@ export function LoginPage() {
   const qc = useQueryClient();
   const { setSession } = useAuth();
   const [loading, setLoading] = useState(false);
-  const [serverError, setServerError] = useState('');
+  const [serverError, setServerError] = useState<AuthErrorState | null>(null);
 
   const handleGoogleSignIn = async () => {
-    setServerError('');
+    setServerError(null);
     setLoading(true);
     try {
       const data = await signInOrRegisterStudentWithGoogle();
@@ -276,7 +324,7 @@ export function LoginPage() {
         navigate('/install-admin', { replace: true });
         return;
       }
-      setServerError(extractReadableError(err, 'Connexion impossible.'));
+      setServerError(parseAuthError(err, 'Connexion impossible.'));
     } finally {
       setLoading(false);
     }
@@ -288,11 +336,7 @@ export function LoginPage() {
       subtitle="Connecte-toi en un clic avec ton compte Google pour retrouver ton espace académique synchronisé dans le cloud."
     >
       <div className="space-y-4">
-        {serverError && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
-            {serverError}
-          </div>
-        )}
+        <AuthErrorAlert error={serverError} />
 
         <Button
           type="button"
@@ -327,12 +371,12 @@ export function RegisterPage() {
   const qc = useQueryClient();
   const { setSession } = useAuth();
   const [loading, setLoading] = useState(false);
-  const [serverError, setServerError] = useState('');
+  const [serverError, setServerError] = useState<AuthErrorState | null>(null);
 
   const requireAccountFirst = Boolean((location.state as { requireAccountFirst?: boolean } | null)?.requireAccountFirst);
 
   const handleGoogleRegister = async () => {
-    setServerError('');
+    setServerError(null);
     setLoading(true);
     try {
       const data = await signInOrRegisterStudentWithGoogle();
@@ -354,7 +398,7 @@ export function RegisterPage() {
         navigate('/install-admin', { replace: true });
         return;
       }
-      setServerError(extractReadableError(err, 'Création du compte impossible.'));
+      setServerError(parseAuthError(err, 'Création du compte impossible.'));
     } finally {
       setLoading(false);
     }
@@ -373,11 +417,7 @@ export function RegisterPage() {
           </div>
         )}
 
-        {serverError && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
-            {serverError}
-          </div>
-        )}
+        <AuthErrorAlert error={serverError} />
 
         <Button
           type="button"
