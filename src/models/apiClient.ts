@@ -57,11 +57,23 @@ export async function apiRequest<T>(
 
     if (!response.ok) {
       const payload = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : undefined;
+      const rawText = typeof data === 'string' && !data.trim().startsWith('<') ? data.trim() : '';
+      const fallbackMessage =
+        response.status === 405
+          ? 'Le serveur API n’est pas actif sur cette adresse (erreur 405). Redéploie le projet avec la route /api.'
+          : `Erreur serveur (${response.status}).`;
       const message =
         (payload && typeof payload.error === 'string' && payload.error) ||
-        (typeof data === 'string' && data.trim()) ||
-        `Erreur serveur (${response.status}).`;
+        rawText ||
+        fallbackMessage;
       throw new ApiError(message, response.status, payload);
+    }
+
+    if (url.startsWith('/api/') && !isJson) {
+      throw new ApiError(
+        'Le serveur API SORA est indisponible sur cet hébergement (réponse HTML reçue au lieu de JSON).',
+        503
+      );
     }
 
     if (cacheKey && method.toUpperCase() === 'GET') {

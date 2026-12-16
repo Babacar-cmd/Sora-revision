@@ -2,27 +2,11 @@ import 'dotenv/config';
 import path from 'node:path';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
-import { authAndPaymentsRouter } from './src/server/routes/authAndPayments.ts';
-import { studentAcademicsRouter } from './src/server/routes/studentAcademics.ts';
-import { adminRouter } from './src/server/routes/adminRoutes.ts';
+import { createApiApp } from './src/server/app.ts';
 
 async function startServer() {
-  const app = express();
+  const app = createApiApp();
   const PORT = Number(process.env.PORT) || 3000;
-
-  app.set('trust proxy', 1);
-  app.use(express.json({ limit: '5mb' }));
-  app.use(express.urlencoded({ extended: true }));
-
-  // Mount PostgreSQL-backed API routes
-  app.use('/api', authAndPaymentsRouter);
-  app.use('/api/admin', adminRouter);
-  app.use('/api', studentAcademicsRouter);
-
-  // Unknown API endpoints return JSON 404 (never HTML fallback)
-  app.use('/api', (_req, res) => {
-    res.status(404).json({ error: 'Endpoint API introuvable.' });
-  });
 
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({

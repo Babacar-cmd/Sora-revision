@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
@@ -41,7 +42,9 @@ import type {
 } from '../models/sora.ts';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'babacarousseynou.mbow@gmail.com';
-export const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
+export const UPLOADS_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'sora-uploads')
+  : path.resolve(process.cwd(), 'uploads');
 
 export const DEFAULT_INSTITUTIONS = [
   { id: 1, name: 'École Polytechnique de Thiès (EPT)', country: 'Sénégal', city: 'Thiès' },
@@ -70,8 +73,12 @@ export const DEFAULT_NOTIFICATION_PREFS: Record<string, boolean> = {
 };
 
 export function ensureUploadsDir(): void {
-  if (!fs.existsSync(UPLOADS_DIR)) {
-    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  try {
+    if (!fs.existsSync(UPLOADS_DIR)) {
+      fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    }
+  } catch (err) {
+    console.warn('Could not initialize uploads directory:', err);
   }
 }
 
