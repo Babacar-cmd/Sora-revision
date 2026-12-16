@@ -10,6 +10,8 @@ import {
   BookOpen,
   Check,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Code2,
   ExternalLink,
   FolderOpen,
@@ -20,6 +22,8 @@ import {
   Link2,
   List,
   ListOrdered,
+  Maximize2,
+  Minimize2,
   MoreHorizontal,
   NotebookPen,
   Pencil,
@@ -31,6 +35,7 @@ import {
   Table2,
   Trash2,
   Type,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiRequest, ApiError } from '../../../models/apiClient';
@@ -161,6 +166,7 @@ export function NotesWorkspace({ subjectId, initialNoteId, newNoteTrigger }: Not
   const [isDraft, setIsDraft] = useState(false);
   const [draftSubjectId, setDraftSubjectId] = useState<number | null>(subjectId ?? null);
   const [viewMode, setViewMode] = useState<'read' | 'edit'>('read');
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(Boolean(initialNoteId));
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 
@@ -225,6 +231,23 @@ export function NotesWorkspace({ subjectId, initialNoteId, newNoteTrigger }: Not
     : showArchived
       ? notes.length
       : subjectArchivedCountQuery.data?.length ?? 0;
+
+  // Close full-screen on Escape & lock background scroll while open
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isFullscreen]);
 
   // Close the discreet optional "⋯" menu on click outside
   useEffect(() => {
@@ -710,6 +733,28 @@ export function NotesWorkspace({ subjectId, initialNoteId, newNoteTrigger }: Not
 
   const hasDetailPane = isDraft || Boolean(activeNote);
   const canCreateNew = !isGlobalLibrary || subjects.length > 0;
+  const activeFilteredIndex = activeNote
+    ? filteredNotes.findIndex((n) => n.id === activeNote.id)
+    : -1;
+
+  const openNoteFullscreen = async () => {
+    if (isDraft || (viewMode === 'edit' && hasUnsavedChanges)) {
+      const saved = await persistCurrentNote({ switchToRead: true });
+      if (!saved) return;
+    } else if (viewMode === 'edit') {
+      setViewMode('read');
+    }
+    setMoreMenuOpen(false);
+    setIsFullscreen(true);
+  };
+
+  const navigateFullscreenNote = (delta: -1 | 1) => {
+    if (activeFilteredIndex < 0) return;
+    const nextNote = filteredNotes[activeFilteredIndex + delta];
+    if (nextNote) {
+      loadNoteIntoState(nextNote, 'read');
+    }
+  };
 
   return (
     <div className="grid gap-5 lg:grid-cols-12">
@@ -1030,6 +1075,16 @@ export function NotesWorkspace({ subjectId, initialNoteId, newNoteTrigger }: Not
                       Annuler
                     </Button>
                     <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={saveState === 'saving'}
+                      onClick={() => void openNoteFullscreen()}
+                      className="whitespace-nowrap shrink-0"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5" />
+                      <span>Ouvrir les notes</span>
+                    </Button>
+                    <Button
                       variant="primary"
                       size="sm"
                       disabled={saveState === 'saving'}
@@ -1043,6 +1098,15 @@ export function NotesWorkspace({ subjectId, initialNoteId, newNoteTrigger }: Not
                 ) : (
                   activeNote && (
                     <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void openNoteFullscreen()}
+                        className="whitespace-nowrap shrink-0"
+                      >
+                        <Maximize2 className="h-3.5 w-3.5" />
+                        <span>Ouvrir les notes</span>
+                      </Button>
                       <Button
                         variant="primary"
                         size="sm"
@@ -1529,6 +1593,106 @@ export function NotesWorkspace({ subjectId, initialNoteId, newNoteTrigger }: Not
           </div>
         )}
       </div>
+
+      {/* Full-Screen Note Reading Overlay */}
+      {isFullscreen && activeNote && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Lecture plein écran : ${title || activeNote.title}`}
+          className="fixed inset-0 z-50 flex flex-col bg-white dark:bg-[#090F1D]"
+        >
+          <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md print:hidden dark:border-slate-800 dark:bg-[#0D1526]/95 sm:h-16 sm:px-6">
+            <div className="flex min-w-0 items-center gap-3">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setIsFullscreen(false)}
+                className="whitespace-nowrap shrink-0"
+              >
+                <Minimize2 className="h-4 w-4" />
+                <span className="hidden sm:inline">Quitter le plein écran</span>
+              </Button>
+              <span className="hidden h-4 w-px bg-slate-200 dark:bg-slate-700 sm:block" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="truncate font-display text-sm font-semibold text-slate-900 dark:text-white">
+                  {title.trim() || activeNote.title}
+                </p>
+                {activeNoteWithSubject && (
+                  <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                    {activeNoteWithSubject.subject_name} · {category}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {filteredNotes.length > 1 && activeFilteredIndex >= 0 && (
+                <div className="mr-1 hidden items-center gap-1 sm:flex">
+                  <button
+                    type="button"
+                    disabled={activeFilteredIndex <= 0}
+                    onClick={() => navigateFullscreenNote(-1)}
+                    aria-label="Note précédente"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-35 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <span className="px-1.5 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                    {activeFilteredIndex + 1}/{filteredNotes.length}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={activeFilteredIndex >= filteredNotes.length - 1}
+                    onClick={() => navigateFullscreenNote(1)}
+                    aria-label="Note suivante"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-35 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setIsFullscreen(false);
+                  setViewMode('edit');
+                }}
+                className="whitespace-nowrap shrink-0"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                <span>Modifier</span>
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Fermer le plein écran"
+                onClick={() => setIsFullscreen(false)}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+          </header>
+
+          <div className="flex-1 overflow-y-auto bg-[#F8FAFC] dark:bg-[#090F1D] print:bg-white">
+            <div className="mx-auto my-0 min-h-full max-w-4xl bg-white shadow-xs dark:bg-[#0D1526] sm:my-8 sm:min-h-0 sm:rounded-2xl sm:border sm:border-slate-200 dark:sm:border-slate-800 print:my-0 print:border-0 print:shadow-none">
+              <NoteReaderView
+                note={activeNote}
+                title={title}
+                category={category}
+                blocks={blocks}
+                onEdit={() => {
+                  setIsFullscreen(false);
+                  setViewMode('edit');
+                }}
+                onToggleTodo={(blockId, checked) => void handleToggleTodoInReader(blockId, checked)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
