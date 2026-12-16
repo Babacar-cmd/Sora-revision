@@ -1,16 +1,12 @@
 {
   "functions": {
-    "api/index.ts": {
+    "api/[...path].ts": {
       "includeFiles": "firebase-applet-config.json"
     }
   },
   "rewrites": [
     {
-      "source": "/api/(.*)",
-      "destination": "/api/index"
-    },
-    {
-      "source": "/(.*)",
+      "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
   ],

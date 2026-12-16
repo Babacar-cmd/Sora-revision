@@ -49,7 +49,14 @@ authAndPaymentsRouter.get('/public/config', async (_req, res) => {
     });
   } catch (error) {
     console.error('GET /api/public/config failed:', error);
-    res.status(500).json({ error: 'Impossible de charger la configuration SORA.' });
+    const hasDbEnv = Boolean(
+      process.env['DATABASE_URL'] || process.env['POSTGRES_URL'] || process.env['SQL_HOST']
+    );
+    res.status(hasDbEnv ? 500 : 503).json({
+      error: hasDbEnv
+        ? 'Impossible de charger la configuration SORA.'
+        : 'Base de données PostgreSQL non configurée sur cet hébergement (ajoutez la variable DATABASE_URL).',
+    });
   }
 });
 
