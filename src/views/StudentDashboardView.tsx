@@ -117,8 +117,14 @@ export function StudentDashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <Link to="/app/notes" className="w-full sm:w-auto">
+            <Button variant="outline" size="md" className="w-full whitespace-nowrap sm:w-auto">
+              <NotebookPen className="h-4 w-4" />
+              Mes notes
+            </Button>
+          </Link>
           <Link to="/app/academics" className="w-full sm:w-auto">
-            <Button variant="primary" size="md" className="w-full sm:w-auto">
+            <Button variant="primary" size="md" className="w-full whitespace-nowrap sm:w-auto">
               <Plus className="h-4 w-4" />
               Gérer mon parcours
             </Button>
@@ -155,7 +161,7 @@ export function StudentDashboardPage() {
             { label: 'Créer un semestre', icon: FolderPlus, onClick: () => navigate('/app/academics?action=semester') },
             { label: 'Ajouter une UE', icon: Layers, onClick: () => navigate('/app/academics?action=unit') },
             { label: 'Ajouter une matière', icon: BookOpen, onClick: () => navigate('/app/academics?action=subject') },
-            { label: 'Prendre une note', icon: NotebookPen, onClick: () => openResourceShortcut('notes') },
+            { label: 'Prendre une note', icon: NotebookPen, onClick: () => navigate('/app/notes') },
             { label: 'Ajouter un document', icon: FilePlus2, onClick: () => openResourceShortcut('documents') },
             { label: 'Enregistrer une vidéo', icon: PlaySquare, onClick: () => openResourceShortcut('videos') },
             { label: 'Ajouter un lien', icon: Link2, onClick: () => openResourceShortcut('links') },

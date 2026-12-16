@@ -2,8 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { toast } from 'sonner';
 import { auth } from '../firebase';
-import { apiRequest, ApiError, setAuthToken } from '../models/apiClient';
-import { loadSessionForCurrentUser } from '../models/firebaseHelpers';
+import { apiRequest, ApiError, loadSessionForCurrentUser, setAuthToken } from '../models/apiClient';
 import {
   clearOfflineCache,
   getOfflineQueue,

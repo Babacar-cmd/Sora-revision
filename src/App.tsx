@@ -11,6 +11,7 @@ import { PaymentActivationPage } from './views/PaymentActivationView';
 import { StudentLayout } from './views/layouts/StudentLayout';
 import { StudentDashboardPage } from './views/StudentDashboardView';
 import { AcademicsPage } from './views/AcademicsView';
+import { NotesLibraryPage } from './views/NotesLibraryView';
 import { SubjectWorkspacePage } from './views/SubjectWorkspaceView';
 import {
   FavoritesPage,
@@ -101,7 +102,7 @@ function AdminBootstrapGate({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-[#F6F8FC] px-4 text-center dark:bg-[#090F1D]">
         <SoraLogo size="lg" />
         <p className="max-w-sm text-sm text-slate-600 dark:text-slate-300">
-          Impossible de joindre Firebase pour le moment. Vérifiez votre connexion puis réessayez.
+          Impossible de joindre le serveur SORA pour le moment. Vérifiez votre connexion puis réessayez.
         </p>
         <Button variant="primary" size="md" onClick={() => void refetch()}>
           Réessayer
@@ -210,6 +211,7 @@ export default function App() {
                 >
                   <Route index element={<StudentDashboardPage />} />
                   <Route path="academics" element={<AcademicsPage />} />
+                  <Route path="notes" element={<NotesLibraryPage />} />
                   <Route path="subjects/:id" element={<SubjectWorkspacePage />} />
                   <Route path="favorites" element={<FavoritesPage />} />
                   <Route path="search" element={<GlobalSearchPage />} />

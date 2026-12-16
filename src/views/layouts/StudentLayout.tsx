@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   LogOut,
   Moon,
+  NotebookPen,
   Search,
   Settings,
   Shield,
@@ -22,6 +23,7 @@ import { OfflineBanner, PWAInstallButton, SoraLogo } from '../components/ui/prim
 const NAV_ITEMS = [
   { to: '/app', label: 'Tableau de bord', icon: LayoutDashboard, end: true },
   { to: '/app/academics', label: 'Parcours', icon: FolderKanban, end: false },
+  { to: '/app/notes', label: 'Mes notes', icon: NotebookPen, end: false },
   { to: '/app/favorites', label: 'Favoris', icon: Bookmark, end: false },
   { to: '/app/search', label: 'Recherche', icon: Search, end: false },
   { to: '/app/notifications', label: 'Notifications', icon: Bell, end: false },
@@ -210,9 +212,9 @@ export function StudentLayout() {
           {[
             { to: '/app', label: 'Accueil', icon: LayoutDashboard, end: true },
             { to: '/app/academics', label: 'Parcours', icon: FolderKanban, end: false },
+            { to: '/app/notes', label: 'Notes', icon: NotebookPen, end: false },
             { to: '/app/favorites', label: 'Favoris', icon: Bookmark, end: false },
             { to: '/app/search', label: 'Recherche', icon: Search, end: false },
-            { to: '/app/settings', label: 'Réglages', icon: Settings, end: false },
           ].map((tab) => {
             const Icon = tab.icon;
             return (

@@ -7,8 +7,12 @@ import { z } from 'zod';
 import { ArrowLeft, Check, Copy, ExternalLink, KeyRound, LogOut, Shield, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { apiRequest, ApiError } from '../models/apiClient';
-import { installAdminWithGoogle, signInOrRegisterStudentWithGoogle } from '../models/firebaseHelpers';
+import {
+  apiRequest,
+  ApiError,
+  installAdminWithGoogle,
+  signInOrRegisterStudentWithGoogle,
+} from '../models/apiClient';
 import { useAuth } from '../controllers/AuthController';
 import type { AcademicProfile, AuthUser } from '../models/sora';
 import { Button, FieldLabel, Input, Select, SoraLogo } from './components/ui/primitives';
@@ -260,7 +264,7 @@ export function InstallAdminPage() {
             <ShieldCheck className="h-4 w-4" />
           </span>
           <div className="min-w-0 space-y-0.5">
-            <p className="font-semibold">Initialisation unique · Cloud Firebase</p>
+            <p className="font-semibold">Initialisation unique · SORA</p>
             <p className="leading-relaxed text-blue-800/90 dark:text-blue-200/80">
               Accès complet à la console de supervision (validation Wave / Orange Money, gestion des comptes) et espace académique inclus.
             </p>
@@ -455,7 +459,6 @@ const setupSpaceSchema = z.object({
   field_of_study: z.string().min(2, 'Filière requise'),
   specialty: z.string().optional().default(''),
   academic_year: z.string().min(4, 'Année académique requise'),
-  seed_starter: z.boolean().default(true),
 });
 
 export function SetupSpacePage() {
@@ -481,7 +484,6 @@ export function SetupSpacePage() {
       country: 'Sénégal',
       study_level: 'Licence 3 (L3)',
       academic_year: '2026-2027',
-      seed_starter: true,
     },
   });
 
@@ -601,15 +603,6 @@ export function SetupSpacePage() {
             </FieldLabel>
             <Input id="space-specialty" placeholder="Génie Logiciel, Droit des Affaires..." {...register('specialty')} />
           </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/40">
-          <label className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
-            <input type="checkbox" className="mt-0.5 rounded border-slate-300" {...register('seed_starter')} />
-            <span>
-              <strong>Pré-remplir un semestre modèle</strong> (Semestre 1, 1 UE, 1 matière et une fiche de départ pour prendre en main SORA immédiatement).
-            </span>
-          </label>
         </div>
 
         <Button type="submit" variant="primary" size="lg" className="w-full" disabled={isSubmitting}>

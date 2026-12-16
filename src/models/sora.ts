@@ -133,6 +133,22 @@ export interface NoteItem {
   updated_at: string;
 }
 
+export interface NoteWithSubject extends NoteItem {
+  subject_name: string;
+  subject_code: string;
+  subject_color: string;
+  semester_name: string;
+  tu_code: string;
+}
+
+export interface NoteSubjectSummary {
+  id: number;
+  name: string;
+  code: string;
+  color: string;
+  semester_name: string;
+}
+
 export interface FolderItem {
   id: number;
   subject_id: number;

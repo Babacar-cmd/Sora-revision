@@ -121,7 +121,7 @@ export function FavoritesPage() {
                 {data!.pinnedNotes.map((note) => (
                   <Link
                     key={note.id}
-                    to={`/app/subjects/${note.subject_id}?tab=notes`}
+                    to={`/app/notes?noteId=${note.id}`}
                     className="flex min-w-0 items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 hover:border-blue-400 dark:border-slate-800 dark:bg-[#0D1526]"
                   >
                     <div className="min-w-0">
@@ -264,7 +264,7 @@ export function GlobalSearchPage() {
                 {data!.notes.map((n) => (
                   <Link
                     key={n.id}
-                    to={`/app/subjects/${n.subject_id}?tab=notes`}
+                    to={`/app/notes?noteId=${n.id}`}
                     className="block rounded-xl border border-slate-200 bg-white p-3.5 hover:border-blue-400 dark:border-slate-800 dark:bg-[#0D1526]"
                   >
                     <p className="font-display text-sm font-semibold text-slate-900 dark:text-white">{n.title}</p>
